@@ -1,0 +1,185 @@
+"""Workspace & team management — build order step 8.
+
+No email-sending service is configured (no SendGrid/Postmark/etc. credentials provided), so
+"inviting" a member directly provisions their user row rather than sending a real invite email —
+documented in product.md. Real email delivery is a drop-in addition once a provider is chosen.
+
+`workspaces.members` (jsonb) and `users.workspace_id`/`role` are two views of the same
+membership fact — kept in sync in every route here rather than treating one as a cache of the
+other, since both are queried directly elsewhere (the chat route reads `users.role` implicitly
+via workspace lookups; the workspace page reads `workspaces.members` for the member list).
+"""
+
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app.models.taxonomy import CATEGORY_NAMES
+from app.models.workspace import TIER_LIMITS
+from app.services.db import get_pool
+
+router = APIRouter(prefix="/workspace", tags=["workspace"])
+
+
+class CreateWorkspaceRequest(BaseModel):
+    name: str
+    company: str
+    owner_user_id: str
+    owner_email: str
+    initial_categories: list[str]
+    tier: str = "starter"
+
+
+class InviteMemberRequest(BaseModel):
+    email: str
+    role: str  # analyst | viewer
+    invited_by: str  # must be an owner
+
+
+class UpdateRoleRequest(BaseModel):
+    role: str
+    requested_by: str  # must be an owner
+
+
+def _member_list_from_row(members: list[dict]) -> list[dict]:
+    return members or []
+
+
+@router.post("/create")
+async def create_workspace(req: CreateWorkspaceRequest):
+    # NOT a bare POST /workspace: Vercel Services routes bare /workspace (no trailing segment)
+    # to the frontend page of the same name (same pattern as /chat's page vs /chat/message API
+    # — see vercel.json). Every backend route under a prefix that's also a frontend page path
+    # must have a path segment after the prefix, or it gets silently swallowed by the frontend
+    # rewrite instead of reaching this router.
+    if req.tier not in TIER_LIMITS:
+        raise HTTPException(400, f"Unknown tier: {req.tier}")
+    limit = TIER_LIMITS[req.tier]["category_count"]
+    if limit is not None and len(req.initial_categories) > limit:
+        raise HTTPException(400, f"{req.tier} tier allows up to {limit} categories")
+    invalid = [c for c in req.initial_categories if c not in CATEGORY_NAMES]
+    if invalid:
+        raise HTTPException(400, f"Unknown categories: {invalid}")
+
+    workspace_id = str(uuid.uuid4())
+    member = {"user_id": req.owner_user_id, "email": req.owner_email, "role": "owner"}
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO workspaces (workspace_id, name, company, tier, unlocked_categories, members) "
+                "VALUES ($1, $2, $3, $4, $5, $6::jsonb)",
+                workspace_id, req.name, req.company, req.tier, req.initial_categories, [member],
+            )
+            await conn.execute(
+                "INSERT INTO users (user_id, email, workspace_id, role) VALUES ($1, $2, $3, 'owner') "
+                "ON CONFLICT (user_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id, role = 'owner'",
+                req.owner_user_id, req.owner_email, workspace_id,
+            )
+    return {"workspace_id": workspace_id}
+
+
+@router.get("/{workspace_id}")
+async def get_workspace(workspace_id: str):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT * FROM workspaces WHERE workspace_id = $1", workspace_id)
+    if row is None:
+        raise HTTPException(404, "Workspace not found")
+    data = dict(row)
+    data["members"] = _member_list_from_row(data.get("members"))
+    limits = TIER_LIMITS[data["tier"]]
+    data["query_limit"] = limits["query_limit"]
+    data["token_budget"] = limits["token_budget"]
+    data["category_count_limit"] = limits["category_count"]
+    return data
+
+
+@router.post("/{workspace_id}/invite")
+async def invite_member(workspace_id: str, req: InviteMemberRequest):
+    if req.role not in ("analyst", "viewer"):
+        raise HTTPException(400, "role must be analyst or viewer")
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        workspace = await conn.fetchrow("SELECT members FROM workspaces WHERE workspace_id = $1", workspace_id)
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+
+        inviter = next((m for m in (workspace["members"] or []) if m["user_id"] == req.invited_by), None)
+        if not inviter or inviter["role"] != "owner":
+            raise HTTPException(403, "Only the workspace owner can invite members")
+
+        existing_member = next((m for m in (workspace["members"] or []) if m["email"] == req.email), None)
+        if existing_member:
+            raise HTTPException(409, "This email is already a member")
+
+        new_user_id = str(uuid.uuid4())
+        new_member = {"user_id": new_user_id, "email": req.email, "role": req.role}
+        members = _member_list_from_row(workspace["members"]) + [new_member]
+
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE workspaces SET members = $2::jsonb WHERE workspace_id = $1", workspace_id, members
+            )
+            await conn.execute(
+                "INSERT INTO users (user_id, email, workspace_id, role) VALUES ($1, $2, $3, $4)",
+                new_user_id, req.email, workspace_id, req.role,
+            )
+    return {"user_id": new_user_id, "email": req.email, "role": req.role}
+
+
+@router.patch("/{workspace_id}/member/{member_user_id}")
+async def update_member_role(workspace_id: str, member_user_id: str, req: UpdateRoleRequest):
+    if req.role not in ("owner", "analyst", "viewer"):
+        raise HTTPException(400, "Invalid role")
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        workspace = await conn.fetchrow("SELECT members FROM workspaces WHERE workspace_id = $1", workspace_id)
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+
+        requester = next((m for m in (workspace["members"] or []) if m["user_id"] == req.requested_by), None)
+        if not requester or requester["role"] != "owner":
+            raise HTTPException(403, "Only the workspace owner can change roles")
+
+        members = _member_list_from_row(workspace["members"])
+        target = next((m for m in members if m["user_id"] == member_user_id), None)
+        if not target:
+            raise HTTPException(404, "Member not found")
+        target["role"] = req.role
+
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE workspaces SET members = $2::jsonb WHERE workspace_id = $1", workspace_id, members
+            )
+            await conn.execute("UPDATE users SET role = $2 WHERE user_id = $1", member_user_id, req.role)
+    return {"user_id": member_user_id, "role": req.role}
+
+
+@router.delete("/{workspace_id}/member/{member_user_id}")
+async def remove_member(workspace_id: str, member_user_id: str, requested_by: str):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        workspace = await conn.fetchrow("SELECT members FROM workspaces WHERE workspace_id = $1", workspace_id)
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found")
+
+        requester = next((m for m in (workspace["members"] or []) if m["user_id"] == requested_by), None)
+        if not requester or requester["role"] != "owner":
+            raise HTTPException(403, "Only the workspace owner can remove members")
+        if member_user_id == requested_by:
+            raise HTTPException(400, "The owner can't remove themselves")
+
+        members = [m for m in _member_list_from_row(workspace["members"]) if m["user_id"] != member_user_id]
+
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE workspaces SET members = $2::jsonb WHERE workspace_id = $1", workspace_id, members
+            )
+            await conn.execute("UPDATE users SET workspace_id = NULL WHERE user_id = $1", member_user_id)
+    return {"removed": member_user_id}

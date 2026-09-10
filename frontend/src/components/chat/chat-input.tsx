@@ -35,7 +35,7 @@ export function ChatInput({ onSend, disabled, usage }: ChatInputProps) {
             rows={1}
             value={value}
             disabled={disabled}
-            placeholder="Ask anything about what's trending on Instagram..."
+            placeholder={disabled ? "Generating response…" : "Ask anything about what's trending on Instagram..."}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             onChange={(e) => {
@@ -52,12 +52,16 @@ export function ChatInput({ onSend, disabled, usage }: ChatInputProps) {
             className="max-h-40 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           <Button size="icon" className="size-8 shrink-0" disabled={disabled || !value.trim()} onClick={submit}>
-            <ArrowUp className="size-4" />
+            {disabled ? (
+              <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            ) : (
+              <ArrowUp className="size-4" />
+            )}
           </Button>
         </div>
         <div className="mt-1.5 flex h-4 justify-between px-1 text-[11px] text-muted-foreground">
-          <span>Enter to send · Shift+Enter for new line</span>
-          {focused && remainingQueries !== null && (
+          <span>{disabled ? "TrendPulse is thinking — this can take up to 30s for detailed answers" : "Enter to send · Shift+Enter for new line"}</span>
+          {!disabled && focused && remainingQueries !== null && (
             <span className="tabular-nums">{remainingQueries} queries left this month</span>
           )}
         </div>

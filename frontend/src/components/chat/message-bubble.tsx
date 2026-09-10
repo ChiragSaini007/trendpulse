@@ -1,3 +1,4 @@
+import ReactMarkdown from "react-markdown";
 import { TrendCard } from "./trend-card";
 import { FollowUpChips } from "./follow-up-chips";
 import type { ChatMessage } from "@/lib/types";
@@ -7,6 +8,19 @@ function splitFirstSentence(text: string): [string, string] {
   if (!match) return [text, ""];
   return [match[1], text.slice(match[0].length)];
 }
+
+const markdownComponents = {
+  p: ({ children }: { children?: React.ReactNode }) => <p className="mb-3 last:mb-0">{children}</p>,
+  strong: ({ children }: { children?: React.ReactNode }) => <strong className="font-semibold text-foreground">{children}</strong>,
+  ul: ({ children }: { children?: React.ReactNode }) => <ul className="mb-3 list-disc space-y-1 pl-5 last:mb-0">{children}</ul>,
+  ol: ({ children }: { children?: React.ReactNode }) => <ol className="mb-3 list-decimal space-y-1 pl-5 last:mb-0">{children}</ol>,
+  li: ({ children }: { children?: React.ReactNode }) => <li className="pl-1">{children}</li>,
+  a: ({ children, href }: { children?: React.ReactNode; href?: string }) => (
+    <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+      {children}
+    </a>
+  ),
+};
 
 export function MessageBubble({
   message,
@@ -31,6 +45,10 @@ export function MessageBubble({
     );
   }
 
+  // The direct-answer sentence (design.md: "bold, full weight" at the top) is the plain-prose
+  // lead-in GPT-4o writes before any markdown structure kicks in (numbered lists, etc.) — split
+  // it off and bold it directly rather than relying on markdown's own emphasis syntax, since the
+  // model doesn't reliably wrap that first sentence in ** itself.
   const [firstSentence, rest] = splitFirstSentence(message.text);
 
   return (
@@ -38,13 +56,18 @@ export function MessageBubble({
       <div className="text-sm leading-relaxed">
         {message.text ? (
           <>
-            <span className="font-semibold text-foreground">{firstSentence}</span>
-            <span className="text-foreground/90">{rest}</span>
+            <p className="mb-3 font-semibold text-foreground">
+              {firstSentence}
+              {message.isStreaming && !rest && <span className="animate-pulse">▍</span>}
+            </p>
+            <div className="text-foreground/90">
+              <ReactMarkdown components={markdownComponents}>{rest}</ReactMarkdown>
+              {message.isStreaming && rest && <span className="animate-pulse">▍</span>}
+            </div>
           </>
         ) : message.isStreaming ? (
-          <span className="text-muted-foreground">Thinking…</span>
+          <span className="text-muted-foreground">Generating response…</span>
         ) : null}
-        {message.isStreaming && message.text && <span className="animate-pulse">▍</span>}
       </div>
 
       {message.trends && message.trends.length > 0 && (

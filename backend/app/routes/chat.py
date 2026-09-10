@@ -171,6 +171,19 @@ async def send_message(req: ChatRequest):
         taxonomy = await map_query_taxonomy(req.message)
         effective_category = req.category_scope or taxonomy["category"]
 
+        # Category gate, take two: the check above only covers an explicit UI chip
+        # (req.category_scope). A free-text query with no chip selected ("what's trending in
+        # Travel?") still resolves to a real category via the taxonomy mapper, and without this
+        # second check that inferred category would reach retrieval unchecked — a real tier-gate
+        # bypass found during live testing (confirmed: a query naming a locked category returned
+        # real data for it). Belt-and-suspenders with the retrieval-layer fix in
+        # hybrid_search.py's _category_filter, which now also refuses an out-of-scope category
+        # even if a caller forgets this check.
+        if effective_category and effective_category not in allowed_categories:
+            yield sse("category_locked", {"category": effective_category,
+                                           "message": "This category isn't included in your plan yet."})
+            return
+
         # 5. Intent classification — on the ORIGINAL message, not taxonomy["rewritten_query"].
         # The taxonomy rewrite normalizes phrasing for retrieval quality (e.g. "Tell me about
         # Cultural Dance Reels" -> "What are the current trends in cultural dance reels?"),

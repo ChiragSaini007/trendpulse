@@ -26,8 +26,19 @@ TREND_COLUMNS = """
 
 
 def _category_clause(allowed_categories: list[str] | None, category: str | None, start_idx: int):
-    """Returns (sql_clause, params) for filtering on category/allowed_categories."""
+    """Returns (sql_clause, params) for filtering on category/allowed_categories.
+
+    SECURITY: a specific `category` must still be checked against `allowed_categories` — found
+    live (2026-09-10) that this function previously let an explicit `category` bypass
+    `allowed_categories` entirely, so a free-text query naming a category outside a workspace's
+    tier unlocked a real tier-gating hole (confirmed: returned real data for an unlocked
+    category). `routes/chat.py` now also checks the taxonomy-mapped category before calling
+    here, but this function enforces it independently too — retrieval must never trust the
+    caller to have already filtered correctly.
+    """
     if category:
+        if allowed_categories is not None and category not in allowed_categories:
+            return "AND false", []  # category outside the caller's permitted set — match nothing
         return f"AND category = ${start_idx}", [category]
     if allowed_categories is not None:
         return f"AND category = ANY(${start_idx}::text[])", [allowed_categories]
@@ -60,6 +71,10 @@ async def pinecone_semantic_search(query: str, allowed_categories: list[str] | N
 
     pinecone_filter: dict = {}
     if category:
+        # Same rule as _category_clause: a specific category must still respect
+        # allowed_categories, not override it.
+        if allowed_categories is not None and category not in allowed_categories:
+            return []
         pinecone_filter["category"] = category
     elif allowed_categories is not None:
         pinecone_filter["category"] = {"$in": allowed_categories}
@@ -89,13 +104,18 @@ def _deduplicate_and_rank(keyword_results: list[dict], pinecone_full: list[dict]
     return [by_id[i] for i in ordered_ids]
 
 
-async def _fetch_by_ids(trend_ids: list[str]) -> list[dict]:
+async def _fetch_by_ids(trend_ids: list[str], allowed_categories: list[str] | None = None) -> list[dict]:
+    """`allowed_categories` re-applied here too, not just trusted from the Pinecone query filter
+    upstream — defense in depth in case Pinecone metadata ever drifts from Postgres, or this
+    function gets called from a new site later without the caller re-deriving the filter."""
     if not trend_ids:
         return []
     pool = await get_pool()
+    category_clause, category_params = _category_clause(allowed_categories, None, 2)
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            f"SELECT {TREND_COLUMNS} FROM trends WHERE trend_id = ANY($1::text[])", trend_ids
+            f"SELECT {TREND_COLUMNS} FROM trends WHERE trend_id = ANY($1::text[]) {category_clause}",
+            trend_ids, *category_params,
         )
     return [dict(r) for r in rows]
 
@@ -104,7 +124,7 @@ async def hybrid_search(query: str, allowed_categories: list[str] | None = None,
                          category: str | None = None, top_k: int = DEFAULT_TOP_K) -> list[dict]:
     keyword_results = await mongo_keyword_search(query, allowed_categories, category, top_k)
     pinecone_ids = await pinecone_semantic_search(query, allowed_categories, category, top_k)
-    pinecone_full = await _fetch_by_ids(pinecone_ids)
+    pinecone_full = await _fetch_by_ids(pinecone_ids, allowed_categories)
 
     merged = _deduplicate_and_rank(keyword_results, pinecone_full, pinecone_ids)
     return merged[:top_k]

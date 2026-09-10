@@ -177,6 +177,21 @@ CREATE TABLE IF NOT EXISTS upload_history (
   skip_reasons jsonb NOT NULL DEFAULT '[]'
 );
 
+-- Billing history. No payment gateway credentials were provided (no Stripe/Razorpay keys), so
+-- purchases here are mocked — recorded as succeeded immediately rather than going through a
+-- real payment flow. Documented in product.md; swapping in a real gateway later only touches
+-- routes/billing.py, not this table.
+CREATE TABLE IF NOT EXISTS invoices (
+  invoice_id text PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(workspace_id),
+  description text NOT NULL,
+  amount_inr bigint NOT NULL,
+  kind text NOT NULL, -- 'plan_upgrade' | 'token_top_up' | 'extra_category'
+  status text NOT NULL DEFAULT 'paid',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS invoices_workspace_idx ON invoices (workspace_id, created_at DESC);
+
 -- Small key/value table for globals — replaces the Mongo "__meta__" sentinel document.
 -- Currently holds last_upload_at (admin-only freshness indicator, never shown to brand
 -- managers per product.md).

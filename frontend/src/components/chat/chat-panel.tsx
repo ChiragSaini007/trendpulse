@@ -102,58 +102,70 @@ export function ChatPanel() {
     setIsSending(true);
     setWarning(null);
 
-    await streamChatMessage(
-      {
-        workspace_id: DEV_WORKSPACE_ID,
-        user_id: DEV_USER_ID,
-        message: text,
-        conversation_id: backendConversationId,
-        category_scope: categoryScope,
-      },
-      {
-        onRetrieval: (trends) => patchLastMessage(conversationId, (m) => ({ ...m, trends })),
-        onDelta: (delta) => patchLastMessage(conversationId, (m) => ({ ...m, text: m.text + delta })),
-        onWarning: (message) => setWarning(message),
-        onOffTopic: (message) =>
-          patchLastMessage(conversationId, (m) => ({ ...m, text: message, blockedReason: "off_topic", isStreaming: false })),
-        onClarifying: (question) =>
-          patchLastMessage(conversationId, (m) => ({ ...m, text: question, isClarifying: true, isStreaming: false })),
-        onCategoryLocked: (_category, message) =>
-          patchLastMessage(conversationId, (m) => ({ ...m, text: message, blockedReason: "category_locked", isStreaming: false })),
-        onBlocked: (reason, message, suspended) => {
-          patchLastMessage(conversationId, (m) => ({
-            ...m,
-            text: suspended ? BLOCKED_COPY.suspended : message || BLOCKED_COPY[reason] || message,
-            blockedReason: (suspended ? "suspended" : reason) as ChatMessage["blockedReason"],
-            isStreaming: false,
-          }));
-        },
-        onDone: (payload) => {
-          rekeyConversation(conversationId, payload.conversation_id);
-          patchLastMessage(payload.conversation_id, (m) => ({
-            ...m,
-            soWhat: payload.so_what,
-            followUps: payload.follow_ups,
-            tokenUsage: payload.token_usage,
-            isStreaming: false,
-          }));
-          setUsage((prev) => ({
-            ...prev,
-            queriesUsed: prev.queriesUsed + 1,
-            tokensUsed: prev.tokensUsed + payload.token_usage.total_tokens,
-          }));
-        },
-        onError: () =>
-          patchLastMessage(conversationId, (m) => ({
-            ...m,
-            text: "Something went wrong reaching TrendPulse. Try again.",
-            blockedReason: "injection",
-            isStreaming: false,
-          })),
-      }
-    );
+    // Defensive timeout: if the connection ever hangs (proxy/network weirdness) rather than
+    // erroring cleanly, this aborts it after 90s so the input doesn't stay disabled forever —
+    // reported live as "cannot ask another query" after a slow response, even though the
+    // request had actually completed by then. The `finally` below is the real fix (it
+    // guarantees isSending resets no matter how the request ends); this is extra insurance.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 90_000);
 
-    setIsSending(false);
+    try {
+      await streamChatMessage(
+        {
+          workspace_id: DEV_WORKSPACE_ID,
+          user_id: DEV_USER_ID,
+          message: text,
+          conversation_id: backendConversationId,
+          category_scope: categoryScope,
+        },
+        {
+          onRetrieval: (trends) => patchLastMessage(conversationId, (m) => ({ ...m, trends })),
+          onDelta: (delta) => patchLastMessage(conversationId, (m) => ({ ...m, text: m.text + delta })),
+          onWarning: (message) => setWarning(message),
+          onOffTopic: (message) =>
+            patchLastMessage(conversationId, (m) => ({ ...m, text: message, blockedReason: "off_topic", isStreaming: false })),
+          onClarifying: (question) =>
+            patchLastMessage(conversationId, (m) => ({ ...m, text: question, isClarifying: true, isStreaming: false })),
+          onCategoryLocked: (_category, message) =>
+            patchLastMessage(conversationId, (m) => ({ ...m, text: message, blockedReason: "category_locked", isStreaming: false })),
+          onBlocked: (reason, message, suspended) => {
+            patchLastMessage(conversationId, (m) => ({
+              ...m,
+              text: suspended ? BLOCKED_COPY.suspended : message || BLOCKED_COPY[reason] || message,
+              blockedReason: (suspended ? "suspended" : reason) as ChatMessage["blockedReason"],
+              isStreaming: false,
+            }));
+          },
+          onDone: (payload) => {
+            rekeyConversation(conversationId, payload.conversation_id);
+            patchLastMessage(payload.conversation_id, (m) => ({
+              ...m,
+              soWhat: payload.so_what,
+              followUps: payload.follow_ups,
+              tokenUsage: payload.token_usage,
+              isStreaming: false,
+            }));
+            setUsage((prev) => ({
+              ...prev,
+              queriesUsed: prev.queriesUsed + 1,
+              tokensUsed: prev.tokensUsed + payload.token_usage.total_tokens,
+            }));
+          },
+          onError: () =>
+            patchLastMessage(conversationId, (m) => ({
+              ...m,
+              text: "Something went wrong reaching TrendPulse. Try again.",
+              blockedReason: "injection",
+              isStreaming: false,
+            })),
+        },
+        controller.signal
+      );
+    } finally {
+      clearTimeout(timeoutId);
+      setIsSending(false);
+    }
   };
 
   return (

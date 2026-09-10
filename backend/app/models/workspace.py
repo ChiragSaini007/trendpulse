@@ -10,6 +10,19 @@ TIER_LIMITS = {
     "enterprise": {"query_limit": None, "token_budget": 10_000_000, "category_count": 7},
 }
 
+# Prices are ranges in the product spec (e.g. "₹4-5L") — billing uses the low end of each range
+# as the actual charged amount, since a mock payment flow needs one concrete number.
+TIER_PRICING_INR = {
+    "starter": {"monthly_price": 400_000, "display": "₹4-5L/month"},
+    "professional": {"monthly_price": 800_000, "display": "₹8-10L/month"},
+    "enterprise": {"monthly_price": 1_500_000, "display": "₹15-20L/month"},
+}
+EXTRA_CATEGORY_PRICE_INR = 150_000  # ₹1.5L/month
+TOKEN_TOP_UP_PACKS = {
+    "500k": {"tokens": 500_000, "price_inr": 25_000},
+    "2m": {"tokens": 2_000_000, "price_inr": 75_000},
+}
+
 
 class WorkspaceMember(BaseModel):
     user_id: str
