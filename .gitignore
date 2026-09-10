@@ -1,0 +1,20 @@
+# Backend
+backend/venv/
+backend/.env
+backend/__pycache__/
+backend/**/__pycache__/
+*.pyc
+
+# Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/.env.local
+frontend/next-env.d.ts
+
+# OS
+.DS_Store
+
+# Vercel
+.vercel
+frontend/.vercel
+backend/.vercel
