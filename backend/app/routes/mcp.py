@@ -11,15 +11,18 @@ including a custom GPT action or a simple MCP server shim pointed at them.
 
 import hashlib
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 
 from app.services.db import get_pool
 
-router = APIRouter(prefix="/mcp", tags=["mcp"])
+router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
 
 @router.get("/{workspace_id}/test")
-async def test_connection(workspace_id: str, authorization: str | None = None):
+async def test_connection(workspace_id: str, authorization: str | None = Header(None)):
+    # Header(None), not a bare default — an undecorated parameter is read from the query
+    # string by FastAPI, not the actual Authorization header. Found live: "Test connection"
+    # always failed because the real header was never being read.
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing Authorization header")
     raw_key = authorization.removeprefix("Bearer ").strip()

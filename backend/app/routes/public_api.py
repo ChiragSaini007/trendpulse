@@ -19,7 +19,7 @@ from app.models.taxonomy import CATEGORY_NAMES
 from app.services.db import get_pool
 from app.services.hybrid_search import get_trends_metric_sorted, get_trend_by_name
 
-router = APIRouter(prefix="/v1", tags=["public-api"])
+router = APIRouter(prefix="/api/v1", tags=["public-api"])
 
 
 async def _authenticate(authorization: str | None) -> dict:

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from app.services.db import get_pool
 
-router = APIRouter(prefix="/api-keys", tags=["api-keys"])
+router = APIRouter(prefix="/api/api-keys", tags=["api-keys"])
 
 
 class CreateApiKeyRequest(BaseModel):

@@ -23,7 +23,7 @@ from app.services.hybrid_search import hybrid_search, get_trend_by_name, get_tre
 from app.services.gpt import stream_chat_answer, extract_structured_response, generate_clarifying_question
 from app.services.token_counter import check_budget, deduct_usage, usage_warning, limit_hit_response, LimitHit
 
-router = APIRouter(prefix="/chat", tags=["chat"])
+router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 INJECTION_BLOCKED_MESSAGE = "That query can't be processed. Please ask about Instagram trends."
 METRIC_SORT_FIELD_MAP = {
@@ -195,12 +195,20 @@ async def send_message(req: ChatRequest):
         classification = await classify_intent(req.message)
         intent = classification["intent"]
 
+        # log_id captured so the row can be updated with real token counts once the GPT-4o call
+        # finishes below — the cost isn't known yet at insert time, and previously never got
+        # written back, silently leaving every chat query's total_tokens at 0 (schema default).
+        # That broke the usage dashboard's daily-tokens chart and "top queries by cost" list
+        # (found live: both showed nothing despite the workspace's real token total being
+        # thousands). API-key-originated rows (routes/public_api.py) aren't affected — those
+        # write their known cost in a single insert since there's no LLM call on that path.
+        usage_log_id = str(uuid.uuid4())
         async with pool.acquire() as conn:
             await conn.execute(
                 "INSERT INTO usage_logs "
                 "(log_id, workspace_id, user_id, conversation_id, query_text, intent_type, mapped_category, source) "
                 "VALUES ($1, $2, $3, $4, $5, $6, $7, 'chat')",
-                str(uuid.uuid4()), req.workspace_id, req.user_id, req.conversation_id,
+                usage_log_id, req.workspace_id, req.user_id, req.conversation_id,
                 req.message, intent, effective_category,
             )
 
@@ -239,6 +247,12 @@ async def send_message(req: ChatRequest):
 
         await deduct_usage(req.workspace_id, req.user_id, final_usage["total_tokens"])
         await record_query_event(req.user_id, req.workspace_id, final_usage["total_tokens"])
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE usage_logs SET input_tokens = $2, output_tokens = $3, total_tokens = $4 "
+                "WHERE log_id = $1",
+                usage_log_id, final_usage["input_tokens"], final_usage["output_tokens"], final_usage["total_tokens"],
+            )
 
         if await check_extraction_pattern(req.user_id):
             await flag_user(req.user_id, "extraction_pattern",

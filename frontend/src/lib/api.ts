@@ -1,10 +1,14 @@
 import type { FollowUpChip, TokenUsage, TrendCardData } from "./types";
 
-// Empty string -> relative URLs, correct for production (Vercel Services routes /chat/*,
-// /admin/*, /health to the backend service on the same domain, no CORS needed). Local dev
-// overrides this via frontend/.env.local -> http://localhost:8000 (separate origin, backend's
-// CORS in main.py allows it).
+// Empty string -> relative URLs, correct for production (Vercel Services routes /api/* and
+// /health to the backend service on the same domain, no CORS needed — see vercel.json). Local
+// dev overrides this via frontend/.env.local -> http://localhost:8000 (separate origin,
+// backend's CORS in main.py allows it). Every backend route lives under /api/* specifically so
+// it can never collide with a frontend page path (e.g. /workspace/invite is a real page —
+// without this prefix, a naive /workspace/(.*) rewrite would swallow it into the backend's
+// GET /workspace/{workspace_id}).
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+const API = `${API_BASE_URL}/api`;
 
 export interface ChatMessageRequest {
   workspace_id: string;
@@ -37,7 +41,7 @@ export interface ChatStreamHandlers {
 // off the fetch() ReadableStream ourselves.
 export async function streamChatMessage(req: ChatMessageRequest, handlers: ChatStreamHandlers, signal?: AbortSignal) {
   try {
-    const response = await fetch(`${API_BASE_URL}/chat/message`, {
+    const response = await fetch(`${API}/chat/message`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify(req),
@@ -102,4 +106,92 @@ export async function streamChatMessage(req: ChatMessageRequest, handlers: ChatS
       handlers.onError?.(err as Error);
     }
   }
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`${init?.method ?? "GET"} ${path} failed (${response.status}): ${body}`);
+  }
+  return response.json();
+}
+
+export const api = {
+  getWorkspace: (workspaceId: string) => apiFetch(`/workspace/${workspaceId}`),
+  createWorkspace: (body: {
+    name: string;
+    company: string;
+    owner_user_id: string;
+    owner_email: string;
+    initial_categories: string[];
+    tier?: string;
+  }) => apiFetch<{ workspace_id: string }>("/workspace/create", { method: "POST", body: JSON.stringify(body) }),
+  inviteMember: (workspaceId: string, body: { email: string; role: string; invited_by: string }) =>
+    apiFetch(`/workspace/${workspaceId}/invite`, { method: "POST", body: JSON.stringify(body) }),
+  updateMemberRole: (workspaceId: string, memberUserId: string, body: { role: string; requested_by: string }) =>
+    apiFetch(`/workspace/${workspaceId}/member/${memberUserId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  removeMember: (workspaceId: string, memberUserId: string, requestedBy: string) =>
+    apiFetch(`/workspace/${workspaceId}/member/${memberUserId}?requested_by=${encodeURIComponent(requestedBy)}`, {
+      method: "DELETE",
+    }),
+
+  getUsage: (workspaceId: string, requestingUserId: string) =>
+    apiFetch(`/usage/${workspaceId}?requesting_user_id=${encodeURIComponent(requestingUserId)}`),
+
+  listApiKeys: (workspaceId: string) => apiFetch<{ keys: ApiKeyRow[] }>(`/api-keys/${workspaceId}`),
+  createApiKey: (body: { workspace_id: string; name: string; created_by: string; is_mcp_key?: boolean }) =>
+    apiFetch<{ key_id: string; name: string; key: string; key_prefix: string }>("/api-keys/create", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  revokeApiKey: (keyId: string) => apiFetch(`/api-keys/${keyId}`, { method: "DELETE" }),
+
+  getBilling: (workspaceId: string) => apiFetch(`/billing/${workspaceId}`),
+  upgradePlan: (workspaceId: string, body: { tier: string; requested_by: string }) =>
+    apiFetch(`/billing/${workspaceId}/upgrade`, { method: "POST", body: JSON.stringify(body) }),
+  purchaseTopUp: (workspaceId: string, body: { pack: string; requested_by: string }) =>
+    apiFetch(`/billing/${workspaceId}/top-up`, { method: "POST", body: JSON.stringify(body) }),
+  purchaseExtraCategory: (workspaceId: string, body: { category: string; requested_by: string }) =>
+    apiFetch(`/billing/${workspaceId}/extra-category`, { method: "POST", body: JSON.stringify(body) }),
+
+  testMcpConnection: (workspaceId: string, mcpKey: string) =>
+    apiFetch(`/mcp/${workspaceId}/test`, { headers: { Authorization: `Bearer ${mcpKey}` } }),
+
+  uploadCsv: async (file: File, uploadedBy: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("uploaded_by", uploadedBy);
+    const response = await fetch(`${API}/admin/upload/submit`, { method: "POST", body: form });
+    if (!response.ok) throw new Error(`Upload failed (${response.status})`);
+    return response.json();
+  },
+  getUploadHistory: () => apiFetch<{ uploads: UploadHistoryRow[] }>("/admin/upload/history"),
+};
+
+export interface ApiKeyRow {
+  key_id: string;
+  name: string;
+  key_prefix: string;
+  rate_limit_per_minute: number | null;
+  is_mcp_key: boolean;
+  last_used_at: string | null;
+  revoked: boolean;
+  created_at: string;
+  created_by: string;
+}
+
+export interface UploadHistoryRow {
+  upload_id: string;
+  filename: string;
+  uploaded_by: string;
+  timestamp: string;
+  status: string;
+  ingested: number;
+  updated: number;
+  skipped: number;
+  skip_reasons: string[];
 }

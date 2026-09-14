@@ -20,7 +20,7 @@ from app.models.taxonomy import CATEGORY_NAMES
 from app.models.workspace import TIER_LIMITS
 from app.services.db import get_pool
 
-router = APIRouter(prefix="/workspace", tags=["workspace"])
+router = APIRouter(prefix="/api/workspace", tags=["workspace"])
 
 
 class CreateWorkspaceRequest(BaseModel):

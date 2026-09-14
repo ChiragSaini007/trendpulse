@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from app.models.workspace import TIER_LIMITS
 from app.services.db import get_pool
 
-router = APIRouter(prefix="/usage", tags=["usage"])
+router = APIRouter(prefix="/api/usage", tags=["usage"])
 
 
 @router.get("/{workspace_id}")

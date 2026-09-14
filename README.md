@@ -43,7 +43,7 @@ INSERT INTO users (user_id, email, workspace_id, role) VALUES (
 ### 3. Ingest this week's trend data
 
 ```bash
-curl -X POST http://localhost:8000/admin/upload \
+curl -X POST http://localhost:8000/api/admin/upload/submit \
   -F "file=@../galleri5-trends-export-04092026-UPDATED.csv" \
   -F "uploaded_by=admin@trendpulse.local"
 ```

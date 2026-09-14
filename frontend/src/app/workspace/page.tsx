@@ -1,0 +1,136 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { AppShell } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
+import { DEV_WORKSPACE_ID, DEV_USER_ID } from "@/lib/dev-session";
+
+interface Member {
+  user_id: string;
+  email: string;
+  role: string;
+}
+
+interface WorkspaceData {
+  workspace_id: string;
+  name: string;
+  company: string;
+  tier: string;
+  unlocked_categories: string[];
+  members: Member[];
+}
+
+const ROLES = ["owner", "analyst", "viewer"];
+
+export default function WorkspacePage() {
+  const [data, setData] = useState<WorkspaceData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => {
+    api
+      .getWorkspace(DEV_WORKSPACE_ID)
+      .then((d) => setData(d as WorkspaceData))
+      .catch((e) => setError(e.message));
+  };
+  useEffect(load, []);
+
+  const isOwner = data?.members.find((m) => m.user_id === DEV_USER_ID)?.role === "owner";
+
+  const changeRole = async (memberId: string, role: string) => {
+    await api.updateMemberRole(DEV_WORKSPACE_ID, memberId, { role, requested_by: DEV_USER_ID });
+    load();
+  };
+
+  const remove = async (memberId: string) => {
+    await api.removeMember(DEV_WORKSPACE_ID, memberId, DEV_USER_ID);
+    load();
+  };
+
+  if (error) {
+    return (
+      <AppShell>
+        <div className="p-6 text-sm text-destructive">{error}</div>
+      </AppShell>
+    );
+  }
+  if (!data) {
+    return (
+      <AppShell>
+        <div className="p-6 text-sm text-muted-foreground">Loading…</div>
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell>
+      <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-semibold">{data.name}</h1>
+            <p className="text-xs text-muted-foreground">{data.company}</p>
+          </div>
+          <span className="rounded-full border border-border px-2.5 py-1 text-xs capitalize text-muted-foreground">
+            {data.tier}
+          </span>
+        </div>
+
+        <div className="rounded-lg border border-border bg-card p-4">
+          <div className="mb-2 text-sm font-medium">Unlocked categories</div>
+          <div className="flex flex-wrap gap-1.5">
+            {data.unlocked_categories.map((c) => (
+              <span key={c} className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                {c}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-border bg-card p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-sm font-medium">Members</span>
+            {isOwner && (
+              <Link href="/workspace/invite">
+                <Button size="sm" variant="outline">
+                  Invite member
+                </Button>
+              </Link>
+            )}
+          </div>
+          <div className="space-y-2">
+            {data.members.map((m) => (
+              <div key={m.user_id} className="flex items-center justify-between text-sm">
+                <span>{m.email}</span>
+                <div className="flex items-center gap-2">
+                  {isOwner && m.user_id !== DEV_USER_ID ? (
+                    <>
+                      <select
+                        value={m.role}
+                        onChange={(e) => changeRole(m.user_id, e.target.value)}
+                        className="rounded-md border border-border bg-transparent px-2 py-1 text-xs capitalize outline-none"
+                      >
+                        {ROLES.map((r) => (
+                          <option key={r} value={r} className="bg-background">
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                      <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => remove(m.user_id)}>
+                        Remove
+                      </Button>
+                    </>
+                  ) : (
+                    <span className="rounded-full border border-border px-2 py-0.5 text-xs capitalize text-muted-foreground">
+                      {m.role}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </AppShell>
+  );
+}

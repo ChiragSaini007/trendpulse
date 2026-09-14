@@ -15,7 +15,7 @@ from app.models.taxonomy import CATEGORY_NAMES
 from app.models.workspace import TIER_LIMITS, TIER_PRICING_INR, EXTRA_CATEGORY_PRICE_INR, TOKEN_TOP_UP_PACKS
 from app.services.db import get_pool
 
-router = APIRouter(prefix="/billing", tags=["billing"])
+router = APIRouter(prefix="/api/billing", tags=["billing"])
 
 
 class UpgradeRequest(BaseModel):
