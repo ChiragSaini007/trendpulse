@@ -20,6 +20,7 @@ interface WorkspaceData {
   tier: string;
   unlocked_categories: string[];
   members: Member[];
+  seat_limit: number | null;
 }
 
 const ROLES = ["owner", "analyst", "viewer"];
@@ -67,6 +68,8 @@ export default function WorkspacePage() {
     );
   }
 
+  const atSeatLimit = data.seat_limit !== null && data.members.length >= data.seat_limit;
+
   return (
     <AppShell>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
@@ -93,14 +96,29 @@ export default function WorkspacePage() {
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm font-medium">Members</span>
-            {isOwner && (
-              <Link href="/workspace/invite">
-                <Button size="sm" variant="outline">
+            <span className="text-sm font-medium">
+              Members{" "}
+              <span className="font-normal text-muted-foreground">
+                ({data.members.length}{data.seat_limit !== null ? ` / ${data.seat_limit}` : ""} seats)
+              </span>
+            </span>
+            {isOwner &&
+              (atSeatLimit ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled
+                  title={`This workspace is at its ${data.seat_limit}-seat limit — upgrade to invite more`}
+                >
                   Invite member
                 </Button>
-              </Link>
-            )}
+              ) : (
+                <Link href="/workspace/invite">
+                  <Button size="sm" variant="outline">
+                    Invite member
+                  </Button>
+                </Link>
+              ))}
           </div>
           <div className="space-y-2">
             {data.members.map((m) => (

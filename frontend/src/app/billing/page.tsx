@@ -12,6 +12,8 @@ interface PlanFeatures {
   mcp: boolean;
   api_access: boolean;
   report_generation: boolean;
+  multiplatform: boolean;
+  google_trends: boolean;
 }
 
 interface PlanInfo {
@@ -21,12 +23,15 @@ interface PlanInfo {
   monthly_price: number;
   display: string;
   features: PlanFeatures;
+  seat_limit: number | null;
 }
 
 const FEATURE_LABELS: { key: keyof PlanFeatures; label: string }[] = [
   { key: "mcp", label: "MCP" },
   { key: "api_access", label: "API access" },
   { key: "report_generation", label: "Generate Report" },
+  { key: "google_trends", label: "Google Trends" },
+  { key: "multiplatform", label: "Multiplatform (Reddit/Pinterest/YouTube)" },
 ];
 
 interface BillingData {
@@ -99,6 +104,7 @@ export default function BillingPage() {
                   <div>{plan.query_limit ?? "Unlimited"} queries/mo</div>
                   <div>{(plan.token_budget / 1_000_000).toFixed(plan.token_budget % 1_000_000 ? 1 : 0)}M tokens/mo</div>
                   <div>{plan.category_count} categories</div>
+                  <div>{plan.seat_limit ?? "Unlimited"} seats</div>
                 </div>
                 <div className="mt-3 space-y-1 border-t border-border pt-3 text-xs">
                   {FEATURE_LABELS.map((f) => {

@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.models.taxonomy import CATEGORY_NAMES
-from app.models.workspace import TIER_LIMITS
+from app.models.workspace import TIER_LIMITS, TIER_SEAT_LIMITS
 from app.security.clerk_auth import get_current_user, require_workspace_member, require_same_workspace, require_owner
 from app.services.db import get_pool
 
@@ -104,6 +104,7 @@ async def get_workspace(workspace_id: str, current_user: dict = Depends(require_
     data["query_limit"] = limits["query_limit"]
     data["token_budget"] = limits["token_budget"]
     data["category_count_limit"] = limits["category_count"]
+    data["seat_limit"] = TIER_SEAT_LIMITS[data["tier"]]
     return data
 
 
@@ -116,13 +117,22 @@ async def invite_member(workspace_id: str, req: InviteMemberRequest, current_use
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        workspace = await conn.fetchrow("SELECT members FROM workspaces WHERE workspace_id = $1", workspace_id)
+        workspace = await conn.fetchrow("SELECT members, tier FROM workspaces WHERE workspace_id = $1", workspace_id)
         if workspace is None:
             raise HTTPException(404, "Workspace not found")
 
         existing_member = next((m for m in (workspace["members"] or []) if m["email"] == req.email), None)
         if existing_member:
             raise HTTPException(409, "This email is already a member")
+
+        seat_limit = TIER_SEAT_LIMITS[workspace["tier"]]
+        current_seats = len(workspace["members"] or [])
+        if seat_limit is not None and current_seats >= seat_limit:
+            raise HTTPException(
+                403,
+                f"This workspace is at its {seat_limit}-seat limit for the {workspace['tier'].capitalize()} plan — "
+                "upgrade or remove a member first",
+            )
 
         # The invited person doesn't have a Clerk account yet in this simplified (no real
         # email/invite-acceptance flow) version — they're provisioned with a placeholder id

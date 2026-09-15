@@ -13,11 +13,20 @@ TIER_LIMITS = {
 # Single source of truth for what each tier includes — read by both the entitlement checks
 # (public_api.py, api_keys.py) and the billing page's plan cards, so the two can't drift out of
 # sync the way the API/MCP gate briefly did.
+#
+# `multiplatform` (Reddit/Pinterest/YouTube) and `google_trends` are listed here as advertised
+# plan entitlements only — there is no real ingestion pipeline for either yet (the product is
+# Instagram-only today: CSV ingest -> Pinecone embeddings -> hybrid search). Same status as
+# `report_generation`: shown on Billing, not wired to a working feature. Don't gate real routes
+# on these two until that pipeline exists.
 TIER_FEATURES = {
-    "starter": {"mcp": True, "api_access": False, "report_generation": False},
-    "professional": {"mcp": True, "api_access": True, "report_generation": True},
-    "enterprise": {"mcp": True, "api_access": True, "report_generation": True},
+    "starter": {"mcp": True, "api_access": False, "report_generation": False, "multiplatform": False, "google_trends": True},
+    "professional": {"mcp": True, "api_access": True, "report_generation": True, "multiplatform": True, "google_trends": True},
+    "enterprise": {"mcp": True, "api_access": True, "report_generation": True, "multiplatform": True, "google_trends": True},
 }
+
+# Enforced in workspace.py::invite_member — None means unlimited.
+TIER_SEAT_LIMITS = {"starter": 3, "professional": 10, "enterprise": None}
 
 # Prices are ranges in the product spec (e.g. "₹4-5L") — billing uses the low end of each range
 # as the actual charged amount, since a mock payment flow needs one concrete number.
