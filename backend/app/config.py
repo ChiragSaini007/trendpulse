@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     pinecone_index_name: str = "trendpulse-trends"
     clerk_secret_key: str = ""
     clerk_publishable_key: str = ""
+    gamma_api_key: str = ""  # public-api.gamma.app — required for Generate Report; unset -> 503
 
     embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 1536

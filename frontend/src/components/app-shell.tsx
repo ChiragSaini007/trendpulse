@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: "/usage", label: "Usage" },
   { href: "/api-keys", label: "API Keys" },
   { href: "/mcp", label: "MCP" },
+  { href: "/reports", label: "Reports" },
   { href: "/billing", label: "Billing" },
   { href: "/admin/upload", label: "Admin", ownerOnly: true },
   { href: "/settings", label: "Settings" },

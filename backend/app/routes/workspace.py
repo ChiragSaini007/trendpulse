@@ -44,6 +44,12 @@ class UpdateRoleRequest(BaseModel):
     role: str
 
 
+class UpdateBrandRequest(BaseModel):
+    brand_name: str | None = None
+    brand_tagline: str | None = None
+    brand_tone: str | None = None
+
+
 def _member_list_from_row(members: list[dict]) -> list[dict]:
     return members or []
 
@@ -106,6 +112,21 @@ async def get_workspace(workspace_id: str, current_user: dict = Depends(require_
     data["category_count_limit"] = limits["category_count"]
     data["seat_limit"] = TIER_SEAT_LIMITS[data["tier"]]
     return data
+
+
+@router.patch("/{workspace_id}/brand")
+async def update_brand(workspace_id: str, req: UpdateBrandRequest, current_user: dict = Depends(require_workspace_member)):
+    # Feeds Generate Report (routes/reports.py) — brand tone steers the GPT-written content and
+    # picks the closest-matching Gamma theme for every report this workspace generates.
+    require_same_workspace(current_user, workspace_id)
+    require_owner(current_user)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE workspaces SET brand_name = $2, brand_tagline = $3, brand_tone = $4 WHERE workspace_id = $1",
+            workspace_id, req.brand_name, req.brand_tagline, req.brand_tone,
+        )
+    return {"brand_name": req.brand_name, "brand_tagline": req.brand_tagline, "brand_tone": req.brand_tone}
 
 
 @router.post("/{workspace_id}/invite")

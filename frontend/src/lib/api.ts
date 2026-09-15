@@ -178,6 +178,23 @@ export const api = {
   testMcpConnection: (workspaceId: string, mcpKey: string) =>
     apiFetch(`/mcp/${workspaceId}/test`, { headers: { Authorization: `Bearer ${mcpKey}` } }),
 
+  generateReport: (body: {
+    title?: string;
+    category_scope: string[];
+    lifecycle_stage_scope?: string[];
+    audience?: string;
+    tone?: string;
+    format: string;
+  }) =>
+    apiFetch<{ report_id: string; status: string; error: string | null }>("/reports/generate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listReports: (workspaceId: string) => apiFetch<{ reports: Report[] }>(`/reports/${workspaceId}`),
+  getReport: (workspaceId: string, reportId: string) => apiFetch<Report>(`/reports/${workspaceId}/${reportId}`),
+  updateBrandGuideline: (workspaceId: string, body: { brand_name?: string; brand_tagline?: string; brand_tone?: string }) =>
+    apiFetch(`/workspace/${workspaceId}/brand`, { method: "PATCH", body: JSON.stringify(body) }),
+
   uploadCsv: async (file: File) => {
     const token = await tokenGetter?.();
     const form = new FormData();
@@ -192,6 +209,24 @@ export const api = {
   },
   getUploadHistory: () => apiFetch<{ uploads: UploadHistoryRow[] }>("/admin/upload/history"),
 };
+
+export interface Report {
+  report_id: string;
+  workspace_id: string;
+  created_by: string;
+  title: string;
+  format: string;
+  category_scope: string[];
+  lifecycle_stage_scope: string[];
+  audience: string | null;
+  tone: string | null;
+  status: string;
+  gamma_url: string | null;
+  export_url: string | null;
+  error: string | null;
+  total_tokens: number;
+  created_at: string;
+}
 
 export interface ApiKeyRow {
   key_id: string;

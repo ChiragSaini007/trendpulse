@@ -83,6 +83,14 @@ CREATE TABLE IF NOT EXISTS workspaces (
   billing_cycle_reset_day integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- Brand guideline for Generate Report (routes/reports.py) — steers the GPT-written tone and
+-- the auto-matched Gamma theme. Added via ALTER since `ensure_schema()` re-runs this file
+-- verbatim on every startup and CREATE TABLE IF NOT EXISTS is a no-op against an
+-- already-existing table, so new columns on an existing table must be ALTER'd in, not just
+-- added to the CREATE TABLE block above.
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS brand_name text;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS brand_tagline text;
+ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS brand_tone text;
 
 CREATE TABLE IF NOT EXISTS users (
   user_id text PRIMARY KEY,
@@ -191,6 +199,33 @@ CREATE TABLE IF NOT EXISTS invoices (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS invoices_workspace_idx ON invoices (workspace_id, created_at DESC);
+
+-- Generate Report history (routes/reports.py). status starts 'pending' right after the Gamma
+-- generation is kicked off; GET /api/reports/{workspace_id}/{report_id} polls Gamma and flips
+-- it to 'ready' (gamma_url populated) or 'failed' (error populated) on read — no background
+-- worker needed. input/output/total_tokens record the GPT-4o synthesis cost that was already
+-- deducted from the workspace's shared budget via the same deduct_usage() chat.py uses.
+CREATE TABLE IF NOT EXISTS reports (
+  report_id text PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(workspace_id),
+  created_by text NOT NULL,
+  title text NOT NULL,
+  format text NOT NULL, -- 'document' | 'presentation'
+  category_scope text[] NOT NULL DEFAULT '{}',
+  lifecycle_stage_scope text[] NOT NULL DEFAULT '{}',
+  audience text,
+  tone text,
+  status text NOT NULL DEFAULT 'pending', -- 'pending' | 'ready' | 'failed'
+  gamma_generation_id text,
+  gamma_url text,
+  export_url text,
+  error text,
+  input_tokens integer NOT NULL DEFAULT 0,
+  output_tokens integer NOT NULL DEFAULT 0,
+  total_tokens integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS reports_workspace_idx ON reports (workspace_id, created_at DESC);
 
 -- Small key/value table for globals — replaces the Mongo "__meta__" sentinel document.
 -- Currently holds last_upload_at (admin-only freshness indicator, never shown to brand
