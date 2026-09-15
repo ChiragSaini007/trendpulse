@@ -5,6 +5,7 @@ import { Sidebar } from "./sidebar";
 import { CategoryChips } from "./category-chips";
 import { MessageBubble } from "./message-bubble";
 import { ChatInput } from "./chat-input";
+import { ChatEmptyState } from "./chat-empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { api, streamChatMessage } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
@@ -209,27 +210,29 @@ export function ChatPanel() {
           onSelect={setCategoryScope}
         />
 
-        <ScrollArea className="flex-1">
-          <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
-            {!activeConversation || activeConversation.messages.length === 0 ? (
-              <p className="pt-16 text-center text-sm text-muted-foreground">
-                Ask anything about what&apos;s trending on Instagram across Beauty, Fashion, Food, and more.
-              </p>
-            ) : (
-              activeConversation.messages.map((m) => (
-                <MessageBubble key={m.id} message={m} onFollowUp={handleSend} />
-              ))
+        {!activeConversation || activeConversation.messages.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6">
+            <ChatEmptyState onSend={handleSend} disabled={isSending} usage={usage} />
+          </div>
+        ) : (
+          <>
+            <ScrollArea className="flex-1">
+              <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
+                {activeConversation.messages.map((m) => (
+                  <MessageBubble key={m.id} message={m} onFollowUp={handleSend} />
+                ))}
+              </div>
+            </ScrollArea>
+
+            {warning && (
+              <div className="mx-4 mb-1 rounded-md border border-[var(--warn)]/40 bg-[var(--warn)]/10 px-3 py-1.5 text-xs text-[var(--warn)]">
+                {warning}
+              </div>
             )}
-          </div>
-        </ScrollArea>
 
-        {warning && (
-          <div className="mx-4 mb-1 rounded-md border border-[var(--warn)]/40 bg-[var(--warn)]/10 px-3 py-1.5 text-xs text-[var(--warn)]">
-            {warning}
-          </div>
+            <ChatInput onSend={handleSend} disabled={isSending} usage={usage} />
+          </>
         )}
-
-        <ChatInput onSend={handleSend} disabled={isSending} usage={usage} />
       </div>
     </div>
   );
