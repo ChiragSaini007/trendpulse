@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { SignInButton, SignUpButton, Show, UserButton } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
+import { RequestDemoButton } from "@/components/request-demo-button";
 
 const FEATURES = [
   {
@@ -74,9 +75,7 @@ export default function LandingPage() {
           in plain language.
         </p>
         <div className="relative mt-6 flex gap-3">
-          <Link href="/sign-up">
-            <Button>Request a demo</Button>
-          </Link>
+          <RequestDemoButton />
           <Link href="/chat">
             <Button variant="outline">See it in action</Button>
           </Link>
