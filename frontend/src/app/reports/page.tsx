@@ -40,6 +40,7 @@ export default function ReportsPage() {
   const [format, setFormat] = useState<(typeof FORMATS)[number]>("document");
   const [title, setTitle] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
@@ -93,7 +94,15 @@ export default function ReportsPage() {
     setLifecycleScope((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
   };
 
-  const generate = async () => {
+  const requestGenerate = () => {
+    if (categoryScope.length === 0) return;
+    setError(null);
+    setConfirming(true);
+  };
+
+  const cancelGenerate = () => setConfirming(false);
+
+  const confirmGenerate = async () => {
     if (!workspaceId || categoryScope.length === 0) return;
     setGenerating(true);
     setError(null);
@@ -109,6 +118,7 @@ export default function ReportsPage() {
       setTitle("");
       setCategoryScope([]);
       setLifecycleScope([]);
+      setConfirming(false);
       load();
     } catch (e) {
       setError((e as Error).message);
@@ -301,9 +311,30 @@ export default function ReportsPage() {
 
           {error && <p className="mb-3 text-xs text-destructive">{error}</p>}
 
-          <Button size="sm" disabled={!reportsEnabled || generating || categoryScope.length === 0} onClick={generate}>
-            {generating ? "Generating…" : "Generate report"}
-          </Button>
+          {confirming ? (
+            <div className="rounded-md border border-primary/40 bg-primary/10 p-3">
+              <p className="text-xs text-foreground">
+                Generate a {format} covering <strong>{categoryScope.join(", ")}</strong>
+                {lifecycleScope.length > 0 ? ` (${lifecycleScope.join(", ")})` : ""}?
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                This uses real tokens from this workspace&apos;s shared budget and real Gamma
+                credits — it can&apos;t be undone.
+              </p>
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" disabled={generating} onClick={confirmGenerate}>
+                  {generating ? "Generating…" : "Confirm & generate"}
+                </Button>
+                <Button size="sm" variant="outline" disabled={generating} onClick={cancelGenerate}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button size="sm" disabled={!reportsEnabled || categoryScope.length === 0} onClick={requestGenerate}>
+              Generate report
+            </Button>
+          )}
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">
