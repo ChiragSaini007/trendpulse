@@ -2,16 +2,20 @@
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.models.workspace import TIER_LIMITS
+from app.security.clerk_auth import require_workspace_member, require_same_workspace
 from app.services.db import get_pool
 
 router = APIRouter(prefix="/api/usage", tags=["usage"])
 
 
 @router.get("/{workspace_id}")
-async def get_usage(workspace_id: str, requesting_user_id: str):
+async def get_usage(workspace_id: str, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
+    is_owner = current_user["role"] == "owner"
+
     pool = await get_pool()
     async with pool.acquire() as conn:
         workspace = await conn.fetchrow(
@@ -21,11 +25,6 @@ async def get_usage(workspace_id: str, requesting_user_id: str):
         )
         if workspace is None:
             raise HTTPException(404, "Workspace not found")
-
-        requester = await conn.fetchrow(
-            "SELECT role FROM users WHERE user_id = $1 AND workspace_id = $2", requesting_user_id, workspace_id
-        )
-        is_owner = bool(requester and requester["role"] == "owner")
 
         window_start = datetime.now(timezone.utc) - timedelta(days=30)
         # "ambiguous" rows are logged for QA (per spec) but never consume budget (they return a

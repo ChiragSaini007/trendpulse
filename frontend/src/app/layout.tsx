@@ -1,6 +1,10 @@
+import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { Inter, Geist_Mono } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { clerkAppearance } from "@/lib/clerk-appearance";
+import { AuthTokenBridge } from "@/components/auth-token-bridge";
+import { CurrentUserProvider } from "@/lib/current-user-context";
 import "./globals.css";
 
 const inter = Inter({
@@ -25,7 +29,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`dark ${inter.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <TooltipProvider delay={200}>{children}</TooltipProvider>
+        <ClerkProvider appearance={clerkAppearance}>
+          <AuthTokenBridge />
+          <CurrentUserProvider>
+            <TooltipProvider delay={200}>{children}</TooltipProvider>
+          </CurrentUserProvider>
+        </ClerkProvider>
       </body>
     </html>
   );

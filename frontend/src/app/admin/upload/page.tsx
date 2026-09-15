@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { api, type UploadHistoryRow } from "@/lib/api";
-import { DEV_USER_ID } from "@/lib/dev-session";
 
 interface UploadReport {
   status: string;
@@ -31,7 +30,7 @@ export default function AdminUploadPage() {
     setUploading(true);
     setReport(null);
     try {
-      const result = (await api.uploadCsv(file, DEV_USER_ID)) as UploadReport;
+      const result = (await api.uploadCsv(file)) as UploadReport;
       setReport(result);
       loadHistory();
     } finally {

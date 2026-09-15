@@ -5,20 +5,22 @@ import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { DEV_WORKSPACE_ID, DEV_USER_ID } from "@/lib/dev-session";
+import { useCurrentUser } from "@/lib/current-user-context";
 
 export default function InviteMemberPage() {
   const router = useRouter();
+  const { workspace_id: workspaceId } = useCurrentUser();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("analyst");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
+    if (!workspaceId) return;
     setSubmitting(true);
     setError(null);
     try {
-      await api.inviteMember(DEV_WORKSPACE_ID, { email, role, invited_by: DEV_USER_ID });
+      await api.inviteMember(workspaceId, { email, role });
       router.push("/workspace");
     } catch (e) {
       setError((e as Error).message);
@@ -32,8 +34,9 @@ export default function InviteMemberPage() {
       <div className="mx-auto max-w-md space-y-4 px-4 py-6">
         <h1 className="text-lg font-semibold">Invite a team member</h1>
         <p className="text-xs text-muted-foreground">
-          No email service is connected yet, so this provisions the member directly rather than
-          sending an invite email — they can be given their login once auth is wired up.
+          No email service is connected yet, so this doesn&apos;t send an invite email — share
+          the sign-up link with them yourself. They&apos;ll join this workspace automatically
+          the first time they sign up, as long as they use this exact email address.
         </p>
 
         <div className="space-y-3 rounded-lg border border-border bg-card p-4">

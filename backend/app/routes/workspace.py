@@ -2,22 +2,27 @@
 
 No email-sending service is configured (no SendGrid/Postmark/etc. credentials provided), so
 "inviting" a member directly provisions their user row rather than sending a real invite email —
-documented in product.md. Real email delivery is a drop-in addition once a provider is chosen.
+documented in product.md. Real email delivery is a drop-in addition once a provider is chosen
+(Clerk Organizations' native invite flow is the natural fit — see tech.md).
 
 `workspaces.members` (jsonb) and `users.workspace_id`/`role` are two views of the same
 membership fact — kept in sync in every route here rather than treating one as a cache of the
 other, since both are queried directly elsewhere (the chat route reads `users.role` implicitly
 via workspace lookups; the workspace page reads `workspaces.members` for the member list).
+
+Every route here derives identity from a verified Clerk session (`get_current_user` /
+`require_workspace_member`), not from client-supplied fields — see security/clerk_auth.py for
+why that matters.
 """
 
 import uuid
-from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.models.taxonomy import CATEGORY_NAMES
 from app.models.workspace import TIER_LIMITS
+from app.security.clerk_auth import get_current_user, require_workspace_member, require_same_workspace, require_owner
 from app.services.db import get_pool
 
 router = APIRouter(prefix="/api/workspace", tags=["workspace"])
@@ -26,8 +31,6 @@ router = APIRouter(prefix="/api/workspace", tags=["workspace"])
 class CreateWorkspaceRequest(BaseModel):
     name: str
     company: str
-    owner_user_id: str
-    owner_email: str
     initial_categories: list[str]
     tier: str = "starter"
 
@@ -35,12 +38,10 @@ class CreateWorkspaceRequest(BaseModel):
 class InviteMemberRequest(BaseModel):
     email: str
     role: str  # analyst | viewer
-    invited_by: str  # must be an owner
 
 
 class UpdateRoleRequest(BaseModel):
     role: str
-    requested_by: str  # must be an owner
 
 
 def _member_list_from_row(members: list[dict]) -> list[dict]:
@@ -48,12 +49,14 @@ def _member_list_from_row(members: list[dict]) -> list[dict]:
 
 
 @router.post("/create")
-async def create_workspace(req: CreateWorkspaceRequest):
+async def create_workspace(req: CreateWorkspaceRequest, current_user: dict = Depends(get_current_user)):
     # NOT a bare POST /workspace: Vercel Services routes bare /workspace (no trailing segment)
     # to the frontend page of the same name (same pattern as /chat's page vs /chat/message API
     # — see vercel.json). Every backend route under a prefix that's also a frontend page path
     # must have a path segment after the prefix, or it gets silently swallowed by the frontend
     # rewrite instead of reaching this router.
+    if current_user["workspace_id"] is not None:
+        raise HTTPException(409, "You already belong to a workspace")
     if req.tier not in TIER_LIMITS:
         raise HTTPException(400, f"Unknown tier: {req.tier}")
     limit = TIER_LIMITS[req.tier]["category_count"]
@@ -63,8 +66,13 @@ async def create_workspace(req: CreateWorkspaceRequest):
     if invalid:
         raise HTTPException(400, f"Unknown categories: {invalid}")
 
+    owner_user_id = current_user["user_id"]
+    # current_user["email"] is already populated by get_current_user for every path
+    # (DB row, pending-invite reconciliation, or brand-new user) — no need to re-fetch.
+    owner_email = current_user["email"]
+
     workspace_id = str(uuid.uuid4())
-    member = {"user_id": req.owner_user_id, "email": req.owner_email, "role": "owner"}
+    member = {"user_id": owner_user_id, "email": owner_email, "role": "owner"}
 
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -77,13 +85,14 @@ async def create_workspace(req: CreateWorkspaceRequest):
             await conn.execute(
                 "INSERT INTO users (user_id, email, workspace_id, role) VALUES ($1, $2, $3, 'owner') "
                 "ON CONFLICT (user_id) DO UPDATE SET workspace_id = EXCLUDED.workspace_id, role = 'owner'",
-                req.owner_user_id, req.owner_email, workspace_id,
+                owner_user_id, owner_email, workspace_id,
             )
     return {"workspace_id": workspace_id}
 
 
 @router.get("/{workspace_id}")
-async def get_workspace(workspace_id: str):
+async def get_workspace(workspace_id: str, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM workspaces WHERE workspace_id = $1", workspace_id)
@@ -99,7 +108,9 @@ async def get_workspace(workspace_id: str):
 
 
 @router.post("/{workspace_id}/invite")
-async def invite_member(workspace_id: str, req: InviteMemberRequest):
+async def invite_member(workspace_id: str, req: InviteMemberRequest, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
+    require_owner(current_user)
     if req.role not in ("analyst", "viewer"):
         raise HTTPException(400, "role must be analyst or viewer")
 
@@ -109,15 +120,16 @@ async def invite_member(workspace_id: str, req: InviteMemberRequest):
         if workspace is None:
             raise HTTPException(404, "Workspace not found")
 
-        inviter = next((m for m in (workspace["members"] or []) if m["user_id"] == req.invited_by), None)
-        if not inviter or inviter["role"] != "owner":
-            raise HTTPException(403, "Only the workspace owner can invite members")
-
         existing_member = next((m for m in (workspace["members"] or []) if m["email"] == req.email), None)
         if existing_member:
             raise HTTPException(409, "This email is already a member")
 
-        new_user_id = str(uuid.uuid4())
+        # The invited person doesn't have a Clerk account yet in this simplified (no real
+        # email/invite-acceptance flow) version — they're provisioned with a placeholder id
+        # that gets reconciled to their real Clerk user_id the first time they actually sign
+        # in with this email. See tech.md: Clerk Organizations' native invite flow is the
+        # documented upgrade path that removes this placeholder-reconciliation step entirely.
+        new_user_id = f"pending_{uuid.uuid4()}"
         new_member = {"user_id": new_user_id, "email": req.email, "role": req.role}
         members = _member_list_from_row(workspace["members"]) + [new_member]
 
@@ -133,7 +145,9 @@ async def invite_member(workspace_id: str, req: InviteMemberRequest):
 
 
 @router.patch("/{workspace_id}/member/{member_user_id}")
-async def update_member_role(workspace_id: str, member_user_id: str, req: UpdateRoleRequest):
+async def update_member_role(workspace_id: str, member_user_id: str, req: UpdateRoleRequest, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
+    require_owner(current_user)
     if req.role not in ("owner", "analyst", "viewer"):
         raise HTTPException(400, "Invalid role")
 
@@ -142,10 +156,6 @@ async def update_member_role(workspace_id: str, member_user_id: str, req: Update
         workspace = await conn.fetchrow("SELECT members FROM workspaces WHERE workspace_id = $1", workspace_id)
         if workspace is None:
             raise HTTPException(404, "Workspace not found")
-
-        requester = next((m for m in (workspace["members"] or []) if m["user_id"] == req.requested_by), None)
-        if not requester or requester["role"] != "owner":
-            raise HTTPException(403, "Only the workspace owner can change roles")
 
         members = _member_list_from_row(workspace["members"])
         target = next((m for m in members if m["user_id"] == member_user_id), None)
@@ -162,18 +172,17 @@ async def update_member_role(workspace_id: str, member_user_id: str, req: Update
 
 
 @router.delete("/{workspace_id}/member/{member_user_id}")
-async def remove_member(workspace_id: str, member_user_id: str, requested_by: str):
+async def remove_member(workspace_id: str, member_user_id: str, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
+    require_owner(current_user)
+    if member_user_id == current_user["user_id"]:
+        raise HTTPException(400, "The owner can't remove themselves")
+
     pool = await get_pool()
     async with pool.acquire() as conn:
         workspace = await conn.fetchrow("SELECT members FROM workspaces WHERE workspace_id = $1", workspace_id)
         if workspace is None:
             raise HTTPException(404, "Workspace not found")
-
-        requester = next((m for m in (workspace["members"] or []) if m["user_id"] == requested_by), None)
-        if not requester or requester["role"] != "owner":
-            raise HTTPException(403, "Only the workspace owner can remove members")
-        if member_user_id == requested_by:
-            raise HTTPException(400, "The owner can't remove themselves")
 
         members = [m for m in _member_list_from_row(workspace["members"]) if m["user_id"] != member_user_id]
 

@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
-import { DEV_USER_ID } from "@/lib/dev-session";
+import { useCurrentUser } from "@/lib/current-user-context";
 
 const NOTIF_KEY = "trendpulse_notify_weekly_digest";
 
 export default function SettingsPage() {
+  const { email, role } = useCurrentUser();
   const [weeklyDigest, setWeeklyDigest] = useState(true);
 
   useEffect(() => {
@@ -30,7 +31,11 @@ export default function SettingsPage() {
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-3 text-sm font-medium">Profile</div>
-          <div className="text-sm text-muted-foreground">{DEV_USER_ID}@ — real profile editing arrives with Clerk auth (Phase 2 continued).</div>
+          <div className="text-sm text-foreground">{email}</div>
+          <div className="mt-0.5 text-xs capitalize text-muted-foreground">{role}</div>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Manage your name, email, and password from the account menu in the top-right corner.
+          </p>
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">

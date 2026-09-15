@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { api, API_BASE_URL, type ApiKeyRow } from "@/lib/api";
-import { DEV_WORKSPACE_ID, DEV_USER_ID } from "@/lib/dev-session";
+import { useCurrentUser } from "@/lib/current-user-context";
 
 export default function ApiKeysPage() {
+  const { workspace_id: workspaceId } = useCurrentUser();
   const [keys, setKeys] = useState<ApiKeyRow[]>([]);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -14,18 +15,19 @@ export default function ApiKeysPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
+    if (!workspaceId) return;
     api
-      .listApiKeys(DEV_WORKSPACE_ID)
+      .listApiKeys(workspaceId)
       .then((r) => setKeys(r.keys))
       .catch((e) => setError(e.message));
   };
-  useEffect(load, []);
+  useEffect(load, [workspaceId]);
 
   const create = async () => {
     if (!newName.trim()) return;
     setCreating(true);
     try {
-      const result = await api.createApiKey({ workspace_id: DEV_WORKSPACE_ID, name: newName.trim(), created_by: DEV_USER_ID });
+      const result = await api.createApiKey({ name: newName.trim() });
       setRevealedKey({ name: result.name, key: result.key });
       setNewName("");
       load();

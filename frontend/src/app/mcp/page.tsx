@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { api, API_BASE_URL } from "@/lib/api";
-import { DEV_WORKSPACE_ID, DEV_USER_ID } from "@/lib/dev-session";
+import { useCurrentUser } from "@/lib/current-user-context";
 
 const SAMPLE_QUERIES = [
   "What's emerging in Beauty this week?",
@@ -13,6 +13,7 @@ const SAMPLE_QUERIES = [
 ];
 
 export default function McpPage() {
+  const { workspace_id: workspaceId } = useCurrentUser();
   const [mcpKey, setMcpKey] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [testResult, setTestResult] = useState<"idle" | "testing" | "ok" | "fail">("idle");
@@ -22,12 +23,7 @@ export default function McpPage() {
   const generateKey = async () => {
     setGenerating(true);
     try {
-      const result = await api.createApiKey({
-        workspace_id: DEV_WORKSPACE_ID,
-        name: "MCP connector",
-        created_by: DEV_USER_ID,
-        is_mcp_key: true,
-      });
+      const result = await api.createApiKey({ name: "MCP connector", is_mcp_key: true });
       setMcpKey(result.key);
     } finally {
       setGenerating(false);
@@ -35,10 +31,10 @@ export default function McpPage() {
   };
 
   const testConnection = async () => {
-    if (!mcpKey) return;
+    if (!mcpKey || !workspaceId) return;
     setTestResult("testing");
     try {
-      await api.testMcpConnection(DEV_WORKSPACE_ID, mcpKey);
+      await api.testMcpConnection(workspaceId, mcpKey);
       setTestResult("ok");
     } catch {
       setTestResult("fail");

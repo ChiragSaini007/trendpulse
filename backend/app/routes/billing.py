@@ -8,11 +8,12 @@ only touches this file — the data model (tier, token_top_up_balance, invoices)
 
 import uuid
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.models.taxonomy import CATEGORY_NAMES
 from app.models.workspace import TIER_LIMITS, TIER_PRICING_INR, EXTRA_CATEGORY_PRICE_INR, TOKEN_TOP_UP_PACKS
+from app.security.clerk_auth import require_workspace_member, require_same_workspace, require_owner
 from app.services.db import get_pool
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
@@ -20,27 +21,19 @@ router = APIRouter(prefix="/api/billing", tags=["billing"])
 
 class UpgradeRequest(BaseModel):
     tier: str
-    requested_by: str
 
 
 class TopUpRequest(BaseModel):
     pack: str  # "500k" | "2m"
-    requested_by: str
 
 
 class ExtraCategoryRequest(BaseModel):
     category: str
-    requested_by: str
-
-
-async def _require_owner(conn, workspace_id: str, user_id: str) -> None:
-    role = await conn.fetchval("SELECT role FROM users WHERE user_id = $1 AND workspace_id = $2", user_id, workspace_id)
-    if role != "owner":
-        raise HTTPException(403, "Only the workspace owner can manage billing")
 
 
 @router.get("/{workspace_id}")
-async def get_billing(workspace_id: str):
+async def get_billing(workspace_id: str, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
     pool = await get_pool()
     async with pool.acquire() as conn:
         workspace = await conn.fetchrow(
@@ -68,13 +61,14 @@ async def get_billing(workspace_id: str):
 
 
 @router.post("/{workspace_id}/upgrade")
-async def upgrade_plan(workspace_id: str, req: UpgradeRequest):
+async def upgrade_plan(workspace_id: str, req: UpgradeRequest, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
+    require_owner(current_user)
     if req.tier not in TIER_LIMITS:
         raise HTTPException(400, f"Unknown tier: {req.tier}")
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await _require_owner(conn, workspace_id, req.requested_by)
         async with conn.transaction():
             await conn.execute("UPDATE workspaces SET tier = $2 WHERE workspace_id = $1", workspace_id, req.tier)
             await conn.execute(
@@ -87,14 +81,15 @@ async def upgrade_plan(workspace_id: str, req: UpgradeRequest):
 
 
 @router.post("/{workspace_id}/top-up")
-async def purchase_top_up(workspace_id: str, req: TopUpRequest):
+async def purchase_top_up(workspace_id: str, req: TopUpRequest, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
+    require_owner(current_user)
     if req.pack not in TOKEN_TOP_UP_PACKS:
         raise HTTPException(400, f"Unknown pack: {req.pack}")
     pack = TOKEN_TOP_UP_PACKS[req.pack]
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await _require_owner(conn, workspace_id, req.requested_by)
         async with conn.transaction():
             await conn.execute(
                 "UPDATE workspaces SET token_top_up_balance = token_top_up_balance + $2 WHERE workspace_id = $1",
@@ -109,13 +104,14 @@ async def purchase_top_up(workspace_id: str, req: TopUpRequest):
 
 
 @router.post("/{workspace_id}/extra-category")
-async def purchase_extra_category(workspace_id: str, req: ExtraCategoryRequest):
+async def purchase_extra_category(workspace_id: str, req: ExtraCategoryRequest, current_user: dict = Depends(require_workspace_member)):
+    require_same_workspace(current_user, workspace_id)
+    require_owner(current_user)
     if req.category not in CATEGORY_NAMES:
         raise HTTPException(400, f"Unknown category: {req.category}")
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await _require_owner(conn, workspace_id, req.requested_by)
         workspace = await conn.fetchrow(
             "SELECT unlocked_categories, extra_categories FROM workspaces WHERE workspace_id = $1", workspace_id
         )

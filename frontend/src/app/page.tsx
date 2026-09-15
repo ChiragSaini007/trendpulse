@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SignInButton, SignUpButton, Show, UserButton } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
 
 const FEATURES = [
@@ -38,11 +39,26 @@ export default function LandingPage() {
     <div className="min-h-dvh bg-background text-foreground">
       <header className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
         <span className="text-sm font-semibold tracking-tight">TrendPulse</span>
-        <Link href="/login">
-          <Button size="sm" variant="outline">
-            Sign in
-          </Button>
-        </Link>
+        <div className="flex items-center gap-3">
+          <Show when="signed-out">
+            <SignInButton mode="modal">
+              <Button size="sm" variant="outline">
+                Sign in
+              </Button>
+            </SignInButton>
+            <SignUpButton mode="modal">
+              <Button size="sm">Get started</Button>
+            </SignUpButton>
+          </Show>
+          <Show when="signed-in">
+            <Link href="/chat">
+              <Button size="sm" variant="outline">
+                Go to app
+              </Button>
+            </Link>
+            <UserButton />
+          </Show>
+        </div>
       </header>
 
       <section className="relative mx-auto flex max-w-5xl flex-col items-start justify-center px-6 pb-16 pt-8 sm:pt-20">
@@ -58,7 +74,7 @@ export default function LandingPage() {
           in plain language.
         </p>
         <div className="relative mt-6 flex gap-3">
-          <Link href="/login">
+          <Link href="/sign-up">
             <Button>Request a demo</Button>
           </Link>
           <Link href="/chat">

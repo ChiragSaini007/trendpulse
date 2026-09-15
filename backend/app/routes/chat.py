@@ -7,10 +7,11 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.security.clerk_auth import require_workspace_member
 from app.security.injection import is_prompt_injection, log_injection_attempt
 from app.security.off_topic import is_on_topic, OFF_TOPIC_RESPONSE
 from app.security.fraud import (
@@ -47,8 +48,10 @@ CONVERSATION_UPSERT_SQL = """
 
 
 class ChatRequest(BaseModel):
-    workspace_id: str
-    user_id: str
+    # No workspace_id/user_id here — identity comes from the verified Clerk session
+    # (Depends(require_workspace_member) below), never from client-supplied fields. The
+    # pre-auth version of this endpoint trusted these directly from the request body, which
+    # meant any caller could claim to be any workspace/user.
     message: str
     conversation_id: str | None = None
     category_scope: str | None = None
@@ -110,26 +113,29 @@ async def _retrieve(intent: str, query: str, allowed_categories: list[str],
 
 
 @router.post("/message")
-async def send_message(req: ChatRequest):
+async def send_message(req: ChatRequest, current_user: dict = Depends(require_workspace_member)):
+    workspace_id = current_user["workspace_id"]
+    user_id = current_user["user_id"]
+
     async def stream():
         pool = await get_pool()
 
-        if await is_suspended(req.user_id):
+        if await is_suspended(user_id):
             yield sse("blocked", {"reason": "suspended",
                                    "message": "This account has been suspended. Contact your admin."})
             return
 
         # 1. Prompt injection check — hard block, no LLM call, no budget consumed.
         if is_prompt_injection(req.message):
-            await log_injection_attempt(req.user_id, req.message)
-            suspended = await flag_user(req.user_id, "prompt_injection", "injection pattern matched")
+            await log_injection_attempt(user_id, req.message)
+            suspended = await flag_user(user_id, "prompt_injection", "injection pattern matched")
             yield sse("blocked", {"reason": "injection", "message": INJECTION_BLOCKED_MESSAGE,
                                    "suspended": suspended})
             return
 
         # Fraud: rate abuse check (based on events already recorded for prior queries).
-        if await check_rate_abuse(req.user_id):
-            suspended = await flag_user(req.user_id, "rate_abuse", ">10 queries in 60s")
+        if await check_rate_abuse(user_id):
+            suspended = await flag_user(user_id, "rate_abuse", ">10 queries in 60s")
             yield sse("blocked", {"reason": "rate_abuse",
                                    "message": "Too many requests — please slow down.",
                                    "suspended": suspended})
@@ -137,13 +143,13 @@ async def send_message(req: ChatRequest):
 
         # 2. Budget check (dual gate: queries AND tokens).
         try:
-            await check_budget(req.workspace_id)
+            await check_budget(workspace_id)
         except LimitHit as e:
             yield sse("blocked", {"reason": f"{e.dimension}_limit",
                                    "message": limit_hit_response(e.dimension)})
             return
 
-        warning = await usage_warning(req.workspace_id)
+        warning = await usage_warning(workspace_id)
         if warning:
             yield sse("warning", {"message": warning})
 
@@ -155,7 +161,7 @@ async def send_message(req: ChatRequest):
         async with pool.acquire() as conn:
             workspace_row = await conn.fetchrow(
                 "SELECT tier, unlocked_categories, extra_categories FROM workspaces WHERE workspace_id = $1",
-                req.workspace_id,
+                workspace_id,
             )
         if workspace_row is None:
             yield sse("blocked", {"reason": "workspace_not_found", "message": "Unknown workspace."})
@@ -208,7 +214,7 @@ async def send_message(req: ChatRequest):
                 "INSERT INTO usage_logs "
                 "(log_id, workspace_id, user_id, conversation_id, query_text, intent_type, mapped_category, source) "
                 "VALUES ($1, $2, $3, $4, $5, $6, $7, 'chat')",
-                usage_log_id, req.workspace_id, req.user_id, req.conversation_id,
+                usage_log_id, workspace_id, user_id, req.conversation_id,
                 req.message, intent, effective_category,
             )
 
@@ -245,8 +251,8 @@ async def send_message(req: ChatRequest):
 
         structured = await extract_structured_response(full_answer)
 
-        await deduct_usage(req.workspace_id, req.user_id, final_usage["total_tokens"])
-        await record_query_event(req.user_id, req.workspace_id, final_usage["total_tokens"])
+        await deduct_usage(workspace_id, user_id, final_usage["total_tokens"])
+        await record_query_event(user_id, workspace_id, final_usage["total_tokens"])
         async with pool.acquire() as conn:
             await conn.execute(
                 "UPDATE usage_logs SET input_tokens = $2, output_tokens = $3, total_tokens = $4 "
@@ -254,8 +260,8 @@ async def send_message(req: ChatRequest):
                 usage_log_id, final_usage["input_tokens"], final_usage["output_tokens"], final_usage["total_tokens"],
             )
 
-        if await check_extraction_pattern(req.user_id):
-            await flag_user(req.user_id, "extraction_pattern",
+        if await check_extraction_pattern(user_id):
+            await flag_user(user_id, "extraction_pattern",
                              "3+ consecutive high-token-cost queries")
 
         conversation_id = req.conversation_id or str(uuid.uuid4())
@@ -275,7 +281,7 @@ async def send_message(req: ChatRequest):
         async with pool.acquire() as conn:
             await conn.execute(
                 CONVERSATION_UPSERT_SQL,
-                conversation_id, req.workspace_id, req.user_id, title, req.category_scope,
+                conversation_id, workspace_id, user_id, title, req.category_scope,
                 [user_msg, assistant_msg], final_usage["total_tokens"],
             )
 

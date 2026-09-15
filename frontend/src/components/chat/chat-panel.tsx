@@ -1,15 +1,24 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./sidebar";
 import { CategoryChips } from "./category-chips";
 import { MessageBubble } from "./message-bubble";
 import { ChatInput } from "./chat-input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { streamChatMessage } from "@/lib/api";
-import { TIER_LIMITS } from "@/lib/tiers";
-import { DEV_WORKSPACE_ID, DEV_USER_ID, DEV_WORKSPACE_TIER, DEV_UNLOCKED_CATEGORIES } from "@/lib/dev-session";
+import { api, streamChatMessage } from "@/lib/api";
+import { useCurrentUser } from "@/lib/current-user-context";
 import type { ChatMessage, Conversation, UsageMeters } from "@/lib/types";
+
+interface WorkspaceInfo {
+  name: string;
+  unlocked_categories: string[];
+  extra_categories: string[];
+  queries_used_this_month: number;
+  query_limit: number | null;
+  tokens_used_this_month: number;
+  token_budget: number;
+}
 
 const BLOCKED_COPY: Record<string, string> = {
   injection: "That query can't be processed. Please ask about Instagram trends.",
@@ -24,6 +33,8 @@ function newConversation(id: string): Conversation {
 }
 
 export function ChatPanel() {
+  const { workspace_id: workspaceId } = useCurrentUser();
+  const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [conversations, setConversations] = useState<Record<string, Conversation>>({});
   const [order, setOrder] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -33,10 +44,24 @@ export function ChatPanel() {
   const [warning, setWarning] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageMeters>({
     queriesUsed: 0,
-    queryLimit: TIER_LIMITS[DEV_WORKSPACE_TIER].queryLimit,
+    queryLimit: null,
     tokensUsed: 0,
-    tokenBudget: TIER_LIMITS[DEV_WORKSPACE_TIER].tokenBudget,
+    tokenBudget: 0,
   });
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    api.getWorkspace(workspaceId).then((w) => {
+      const data = w as WorkspaceInfo;
+      setWorkspace(data);
+      setUsage({
+        queriesUsed: data.queries_used_this_month,
+        queryLimit: data.query_limit,
+        tokensUsed: data.tokens_used_this_month,
+        tokenBudget: data.token_budget,
+      });
+    });
+  }, [workspaceId]);
 
   const activeConversation = activeId ? conversations[activeId] : null;
   const conversationList = useMemo(() => order.map((id) => conversations[id]).filter(Boolean), [order, conversations]);
@@ -113,8 +138,6 @@ export function ChatPanel() {
     try {
       await streamChatMessage(
         {
-          workspace_id: DEV_WORKSPACE_ID,
-          user_id: DEV_USER_ID,
           message: text,
           conversation_id: backendConversationId,
           category_scope: categoryScope,
@@ -171,7 +194,7 @@ export function ChatPanel() {
   return (
     <div className="flex h-dvh w-full overflow-hidden">
       <Sidebar
-        workspaceName="Dev Workspace"
+        workspaceName={workspace?.name ?? "…"}
         conversations={conversationList}
         activeConversationId={activeId}
         usage={usage}
@@ -181,7 +204,7 @@ export function ChatPanel() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <CategoryChips
-          unlockedCategories={DEV_UNLOCKED_CATEGORIES}
+          unlockedCategories={[...(workspace?.unlocked_categories ?? []), ...(workspace?.extra_categories ?? [])]}
           activeCategory={categoryScope}
           onSelect={setCategoryScope}
         />

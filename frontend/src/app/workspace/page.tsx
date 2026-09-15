@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { DEV_WORKSPACE_ID, DEV_USER_ID } from "@/lib/dev-session";
+import { useCurrentUser } from "@/lib/current-user-context";
 
 interface Member {
   user_id: string;
@@ -25,26 +25,30 @@ interface WorkspaceData {
 const ROLES = ["owner", "analyst", "viewer"];
 
 export default function WorkspacePage() {
+  const { workspace_id: workspaceId, user_id: userId, role } = useCurrentUser();
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
+    if (!workspaceId) return;
     api
-      .getWorkspace(DEV_WORKSPACE_ID)
+      .getWorkspace(workspaceId)
       .then((d) => setData(d as WorkspaceData))
       .catch((e) => setError(e.message));
   };
-  useEffect(load, []);
+  useEffect(load, [workspaceId]);
 
-  const isOwner = data?.members.find((m) => m.user_id === DEV_USER_ID)?.role === "owner";
+  const isOwner = role === "owner";
 
-  const changeRole = async (memberId: string, role: string) => {
-    await api.updateMemberRole(DEV_WORKSPACE_ID, memberId, { role, requested_by: DEV_USER_ID });
+  const changeRole = async (memberId: string, newRole: string) => {
+    if (!workspaceId) return;
+    await api.updateMemberRole(workspaceId, memberId, { role: newRole });
     load();
   };
 
   const remove = async (memberId: string) => {
-    await api.removeMember(DEV_WORKSPACE_ID, memberId, DEV_USER_ID);
+    if (!workspaceId) return;
+    await api.removeMember(workspaceId, memberId);
     load();
   };
 
@@ -103,7 +107,7 @@ export default function WorkspacePage() {
               <div key={m.user_id} className="flex items-center justify-between text-sm">
                 <span>{m.email}</span>
                 <div className="flex items-center gap-2">
-                  {isOwner && m.user_id !== DEV_USER_ID ? (
+                  {isOwner && m.user_id !== userId ? (
                     <>
                       <select
                         value={m.role}

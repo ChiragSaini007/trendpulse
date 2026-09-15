@@ -10,9 +10,16 @@ import type { FollowUpChip, TokenUsage, TrendCardData } from "./types";
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const API = `${API_BASE_URL}/api`;
 
+// Set once by <AuthTokenBridge/> (rendered near the root, inside ClerkProvider) — see that
+// component for why this indirection exists instead of api.ts calling useAuth() directly.
+let tokenGetter: (() => Promise<string | null>) | null = null;
+export function setTokenGetter(fn: () => Promise<string | null>) {
+  tokenGetter = fn;
+}
+
 export interface ChatMessageRequest {
-  workspace_id: string;
-  user_id: string;
+  // No workspace_id/user_id — the backend derives identity from the verified Clerk session
+  // token attached below, never from client-supplied fields.
   message: string;
   conversation_id?: string | null;
   category_scope?: string | null;
@@ -37,13 +44,18 @@ export interface ChatStreamHandlers {
 }
 
 // Manual SSE parsing — EventSource doesn't support POST, and the backend's chat endpoint
-// must send the request body (workspace/user/message), so we parse `event:`/`data:` frames
+// must send the request body (message/conversation_id), so we parse `event:`/`data:` frames
 // off the fetch() ReadableStream ourselves.
 export async function streamChatMessage(req: ChatMessageRequest, handlers: ChatStreamHandlers, signal?: AbortSignal) {
   try {
+    const token = await tokenGetter?.();
     const response = await fetch(`${API}/chat/message`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify(req),
       signal,
     });
@@ -109,10 +121,14 @@ export async function streamChatMessage(req: ChatMessageRequest, handlers: ChatS
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
+  const token = await tokenGetter?.();
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  // Explicit headers (e.g. the MCP key's own Authorization in testMcpConnection) win over the
+  // auto-attached Clerk session token — that call authenticates as an API key, not a session.
+  Object.assign(headers, init?.headers ?? {});
+
+  const response = await fetch(`${API}${path}`, { ...init, headers });
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     throw new Error(`${init?.method ?? "GET"} ${path} failed (${response.status}): ${body}`);
@@ -120,30 +136,30 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json();
 }
 
-export const api = {
-  getWorkspace: (workspaceId: string) => apiFetch(`/workspace/${workspaceId}`),
-  createWorkspace: (body: {
-    name: string;
-    company: string;
-    owner_user_id: string;
-    owner_email: string;
-    initial_categories: string[];
-    tier?: string;
-  }) => apiFetch<{ workspace_id: string }>("/workspace/create", { method: "POST", body: JSON.stringify(body) }),
-  inviteMember: (workspaceId: string, body: { email: string; role: string; invited_by: string }) =>
-    apiFetch(`/workspace/${workspaceId}/invite`, { method: "POST", body: JSON.stringify(body) }),
-  updateMemberRole: (workspaceId: string, memberUserId: string, body: { role: string; requested_by: string }) =>
-    apiFetch(`/workspace/${workspaceId}/member/${memberUserId}`, { method: "PATCH", body: JSON.stringify(body) }),
-  removeMember: (workspaceId: string, memberUserId: string, requestedBy: string) =>
-    apiFetch(`/workspace/${workspaceId}/member/${memberUserId}?requested_by=${encodeURIComponent(requestedBy)}`, {
-      method: "DELETE",
-    }),
+export interface CurrentUser {
+  user_id: string;
+  email: string;
+  workspace_id: string | null;
+  role: string | null;
+}
 
-  getUsage: (workspaceId: string, requestingUserId: string) =>
-    apiFetch(`/usage/${workspaceId}?requesting_user_id=${encodeURIComponent(requestingUserId)}`),
+export const api = {
+  getMe: () => apiFetch<CurrentUser>("/me"),
+
+  getWorkspace: (workspaceId: string) => apiFetch(`/workspace/${workspaceId}`),
+  createWorkspace: (body: { name: string; company: string; initial_categories: string[]; tier?: string }) =>
+    apiFetch<{ workspace_id: string }>("/workspace/create", { method: "POST", body: JSON.stringify(body) }),
+  inviteMember: (workspaceId: string, body: { email: string; role: string }) =>
+    apiFetch(`/workspace/${workspaceId}/invite`, { method: "POST", body: JSON.stringify(body) }),
+  updateMemberRole: (workspaceId: string, memberUserId: string, body: { role: string }) =>
+    apiFetch(`/workspace/${workspaceId}/member/${memberUserId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  removeMember: (workspaceId: string, memberUserId: string) =>
+    apiFetch(`/workspace/${workspaceId}/member/${memberUserId}`, { method: "DELETE" }),
+
+  getUsage: (workspaceId: string) => apiFetch(`/usage/${workspaceId}`),
 
   listApiKeys: (workspaceId: string) => apiFetch<{ keys: ApiKeyRow[] }>(`/api-keys/${workspaceId}`),
-  createApiKey: (body: { workspace_id: string; name: string; created_by: string; is_mcp_key?: boolean }) =>
+  createApiKey: (body: { name: string; is_mcp_key?: boolean }) =>
     apiFetch<{ key_id: string; name: string; key: string; key_prefix: string }>("/api-keys/create", {
       method: "POST",
       body: JSON.stringify(body),
@@ -151,21 +167,26 @@ export const api = {
   revokeApiKey: (keyId: string) => apiFetch(`/api-keys/${keyId}`, { method: "DELETE" }),
 
   getBilling: (workspaceId: string) => apiFetch(`/billing/${workspaceId}`),
-  upgradePlan: (workspaceId: string, body: { tier: string; requested_by: string }) =>
+  upgradePlan: (workspaceId: string, body: { tier: string }) =>
     apiFetch(`/billing/${workspaceId}/upgrade`, { method: "POST", body: JSON.stringify(body) }),
-  purchaseTopUp: (workspaceId: string, body: { pack: string; requested_by: string }) =>
+  purchaseTopUp: (workspaceId: string, body: { pack: string }) =>
     apiFetch(`/billing/${workspaceId}/top-up`, { method: "POST", body: JSON.stringify(body) }),
-  purchaseExtraCategory: (workspaceId: string, body: { category: string; requested_by: string }) =>
+  purchaseExtraCategory: (workspaceId: string, body: { category: string }) =>
     apiFetch(`/billing/${workspaceId}/extra-category`, { method: "POST", body: JSON.stringify(body) }),
 
+  // MCP key auth, not a Clerk session — see apiFetch's header-merge note above.
   testMcpConnection: (workspaceId: string, mcpKey: string) =>
     apiFetch(`/mcp/${workspaceId}/test`, { headers: { Authorization: `Bearer ${mcpKey}` } }),
 
-  uploadCsv: async (file: File, uploadedBy: string) => {
+  uploadCsv: async (file: File) => {
+    const token = await tokenGetter?.();
     const form = new FormData();
     form.append("file", file);
-    form.append("uploaded_by", uploadedBy);
-    const response = await fetch(`${API}/admin/upload/submit`, { method: "POST", body: form });
+    const response = await fetch(`${API}/admin/upload/submit`, {
+      method: "POST",
+      body: form,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
     if (!response.ok) throw new Error(`Upload failed (${response.status})`);
     return response.json();
   },

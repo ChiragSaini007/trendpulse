@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { DEV_WORKSPACE_ID, DEV_USER_ID } from "@/lib/dev-session";
+import { useCurrentUser } from "@/lib/current-user-context";
 
 interface PlanInfo {
   query_limit: number | null;
@@ -28,18 +28,21 @@ function formatInr(amount: number) {
 }
 
 export default function BillingPage() {
+  const { workspace_id: workspaceId } = useCurrentUser();
   const [data, setData] = useState<BillingData | null>(null);
   const [upgrading, setUpgrading] = useState<string | null>(null);
 
   const load = () => {
-    api.getBilling(DEV_WORKSPACE_ID).then((d) => setData(d as BillingData));
+    if (!workspaceId) return;
+    api.getBilling(workspaceId).then((d) => setData(d as BillingData));
   };
-  useEffect(load, []);
+  useEffect(load, [workspaceId]);
 
   const upgrade = async (tier: string) => {
+    if (!workspaceId) return;
     setUpgrading(tier);
     try {
-      await api.upgradePlan(DEV_WORKSPACE_ID, { tier, requested_by: DEV_USER_ID });
+      await api.upgradePlan(workspaceId, { tier });
       load();
     } finally {
       setUpgrading(null);

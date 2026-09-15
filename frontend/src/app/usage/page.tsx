@@ -7,7 +7,7 @@ import { DailyBarChart } from "@/components/usage/daily-bar-chart";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { formatCompact } from "@/lib/tiers";
-import { DEV_WORKSPACE_ID, DEV_USER_ID } from "@/lib/dev-session";
+import { useCurrentUser } from "@/lib/current-user-context";
 
 interface UsageData {
   tier: string;
@@ -23,23 +23,26 @@ interface UsageData {
 }
 
 export default function UsagePage() {
+  const { workspace_id: workspaceId } = useCurrentUser();
   const [data, setData] = useState<UsageData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [purchasing, setPurchasing] = useState<string | null>(null);
 
   const load = () => {
+    if (!workspaceId) return;
     api
-      .getUsage(DEV_WORKSPACE_ID, DEV_USER_ID)
+      .getUsage(workspaceId)
       .then((d) => setData(d as UsageData))
       .catch((e) => setError(e.message));
   };
 
-  useEffect(load, []);
+  useEffect(load, [workspaceId]);
 
   const buyTopUp = async (pack: "500k" | "2m") => {
+    if (!workspaceId) return;
     setPurchasing(pack);
     try {
-      await api.purchaseTopUp(DEV_WORKSPACE_ID, { pack, requested_by: DEV_USER_ID });
+      await api.purchaseTopUp(workspaceId, { pack });
       load();
     } catch (e) {
       setError((e as Error).message);
