@@ -33,6 +33,11 @@ async def create_api_key(req: CreateApiKeyRequest, current_user: dict = Depends(
 
     pool = await get_pool()
     async with pool.acquire() as conn:
+        # API access (including MCP, which authenticates through the same key/endpoint pair)
+        # is a Professional/Enterprise feature — see public_api.py's matching runtime check.
+        tier = await conn.fetchval("SELECT tier FROM workspaces WHERE workspace_id = $1", current_user["workspace_id"])
+        if tier == "starter":
+            raise HTTPException(403, "API access requires the Professional or Enterprise plan")
         await conn.execute(
             "INSERT INTO api_keys (key_id, workspace_id, name, hashed_key, key_prefix, "
             "rate_limit_per_minute, is_mcp_key, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",

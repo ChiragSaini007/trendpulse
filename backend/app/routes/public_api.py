@@ -15,9 +15,11 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Header, HTTPException
 
-from app.models.taxonomy import CATEGORY_NAMES
+from app.models.taxonomy import CATEGORY_NAMES, LIFECYCLE_COLORS
 from app.services.db import get_pool
 from app.services.hybrid_search import get_trends_metric_sorted, get_trend_by_name
+
+LIFECYCLE_STAGES = list(LIFECYCLE_COLORS.keys())
 
 router = APIRouter(prefix="/api/v1", tags=["public-api"])
 
@@ -41,6 +43,11 @@ async def _authenticate(authorization: str | None) -> dict:
             "FROM workspaces WHERE workspace_id = $1",
             key_row["workspace_id"],
         )
+        # Programmatic API access is a Professional/Enterprise feature. Checked here (not just
+        # at key-creation time) so a workspace that downgrades after generating a key loses
+        # access immediately, rather than the old key silently continuing to work.
+        if workspace["tier"] == "starter":
+            raise HTTPException(403, "API access requires the Professional or Enterprise plan")
         from app.models.workspace import TIER_LIMITS
         limit = TIER_LIMITS[workspace["tier"]]["query_limit"]
         if limit is not None and workspace["queries_used_this_month"] >= limit:
@@ -86,6 +93,33 @@ def _format_trend(t: dict, last_updated: str | None) -> dict:
         "top_hooks": t["top_hooks"],
         "top_creators": t["top_creators"],
         "last_updated": last_updated,
+    }
+
+
+@router.get("/meta")
+async def get_meta(authorization: str | None = Header(None)):
+    """Dataset-level metadata — lets an API consumer discover the categories and lifecycle
+    stages actually valid to filter on for this workspace, plus how fresh the data is, without
+    hardcoding those values or paging through /trends to infer them."""
+    auth = await _authenticate(authorization)
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        total = await conn.fetchval(
+            "SELECT count(*) FROM trends WHERE category = ANY($1::text[])", auth["allowed_categories"]
+        )
+        stage_rows = await conn.fetch(
+            "SELECT lifecycle_stage, count(*) AS n FROM trends WHERE category = ANY($1::text[]) "
+            "GROUP BY lifecycle_stage",
+            auth["allowed_categories"],
+        )
+
+    return {
+        "categories": auth["allowed_categories"],
+        "lifecycle_stages": LIFECYCLE_STAGES,
+        "last_updated": await _last_upload_at(),
+        "total_trends": total,
+        "trends_by_lifecycle_stage": {r["lifecycle_stage"]: r["n"] for r in stage_rows},
     }
 
 
