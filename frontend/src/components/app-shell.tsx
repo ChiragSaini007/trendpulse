@@ -22,7 +22,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { role } = useCurrentUser();
 
   return (
-    <div className="flex min-h-dvh w-full flex-col">
+    <div className="flex h-dvh w-full flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-4">
         <Link href="/" className="mr-4 text-sm font-semibold tracking-tight">
           TrendPulse
@@ -46,7 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
         <UserButton />
       </header>
-      <main className="flex-1 overflow-y-auto">{children}</main>
+      <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
     </div>
   );
 }

@@ -192,7 +192,7 @@ export function ChatPanel() {
   };
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden">
+    <div className="flex h-full w-full overflow-hidden">
       <Sidebar
         workspaceName={workspace?.name ?? "…"}
         conversations={conversationList}
