@@ -120,8 +120,9 @@ export default function ApiKeysPage() {
           <div className="rounded-lg border border-primary/40 bg-primary/10 p-4">
             <div className="text-sm font-medium">API access isn&apos;t included in your plan</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Programmatic API access (and MCP) is available on the Professional and Enterprise
-              plans. Upgrade to generate a key — the endpoints below show what you&apos;ll get.
+              Programmatic API access is available on the Professional and Enterprise plans —
+              MCP is included on every plan, see the MCP tab. Upgrade to generate an API key; the
+              endpoints below show what you&apos;ll get.
             </p>
             <Link href="/billing">
               <Button size="sm" className="mt-3">

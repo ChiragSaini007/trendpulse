@@ -1,13 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { api, API_BASE_URL } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
-
-const API_ENABLED_TIERS = new Set(["professional", "enterprise"]);
 
 const SAMPLE_QUERIES = [
   "What's emerging in Beauty this week?",
@@ -17,18 +14,11 @@ const SAMPLE_QUERIES = [
 
 export default function McpPage() {
   const { workspace_id: workspaceId } = useCurrentUser();
-  const [tier, setTier] = useState<string | null>(null);
   const [mcpKey, setMcpKey] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<"idle" | "testing" | "ok" | "fail">("idle");
 
-  useEffect(() => {
-    if (!workspaceId) return;
-    api.getWorkspace(workspaceId).then((w) => setTier((w as { tier: string }).tier));
-  }, [workspaceId]);
-
-  const apiEnabled = tier !== null && API_ENABLED_TIERS.has(tier);
   const endpointUrl = `${API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "")}/api/v1`;
 
   const generateKey = async () => {
@@ -65,26 +55,12 @@ export default function McpPage() {
           wherever you already work — without opening TrendPulse.
         </p>
 
-        {tier !== null && !apiEnabled && (
-          <div className="rounded-lg border border-primary/40 bg-primary/10 p-4">
-            <div className="text-sm font-medium">MCP isn&apos;t included in your plan</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              MCP access is available on the Professional and Enterprise plans.
-            </p>
-            <Link href="/billing">
-              <Button size="sm" className="mt-3">
-                View plans
-              </Button>
-            </Link>
-          </div>
-        )}
-
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-2 text-sm font-medium">Your MCP key</div>
           {mcpKey ? (
             <code className="block break-all rounded-md bg-background px-3 py-2 text-xs">{mcpKey}</code>
           ) : (
-            <Button size="sm" disabled={!apiEnabled || generating} onClick={generateKey}>
+            <Button size="sm" disabled={generating} onClick={generateKey}>
               {generating ? "Generating…" : "Generate MCP key"}
             </Button>
           )}
