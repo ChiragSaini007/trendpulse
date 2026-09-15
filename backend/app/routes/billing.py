@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.models.taxonomy import CATEGORY_NAMES
-from app.models.workspace import TIER_LIMITS, TIER_PRICING_INR, EXTRA_CATEGORY_PRICE_INR, TOKEN_TOP_UP_PACKS
+from app.models.workspace import TIER_LIMITS, TIER_PRICING_INR, TIER_FEATURES, EXTRA_CATEGORY_PRICE_INR, TOKEN_TOP_UP_PACKS
 from app.security.clerk_auth import require_workspace_member, require_same_workspace, require_owner
 from app.services.db import get_pool
 
@@ -50,8 +50,8 @@ async def get_billing(workspace_id: str, current_user: dict = Depends(require_wo
 
     return {
         "current_tier": workspace["tier"],
-        "current_plan": {**TIER_LIMITS[workspace["tier"]], **TIER_PRICING_INR[workspace["tier"]]},
-        "plans": {tier: {**TIER_LIMITS[tier], **TIER_PRICING_INR[tier]} for tier in TIER_LIMITS},
+        "current_plan": {**TIER_LIMITS[workspace["tier"]], **TIER_PRICING_INR[workspace["tier"]], "features": TIER_FEATURES[workspace["tier"]]},
+        "plans": {tier: {**TIER_LIMITS[tier], **TIER_PRICING_INR[tier], "features": TIER_FEATURES[tier]} for tier in TIER_LIMITS},
         "extra_categories": workspace["extra_categories"],
         "extra_category_price_inr": EXTRA_CATEGORY_PRICE_INR,
         "token_top_up_balance": workspace["token_top_up_balance"],

@@ -43,13 +43,12 @@ async def _authenticate(authorization: str | None) -> dict:
             "FROM workspaces WHERE workspace_id = $1",
             key_row["workspace_id"],
         )
-        # The plain REST API is a Professional/Enterprise feature; MCP is available on every
-        # plan. Checked here (not just at key-creation time) so a workspace that downgrades
-        # after generating a key loses access immediately, rather than the old key silently
+        # Checked here (not just at key-creation time) so a workspace that downgrades after
+        # generating a key loses access immediately, rather than the old key silently
         # continuing to work.
-        if not key_row["is_mcp_key"] and workspace["tier"] == "starter":
+        from app.models.workspace import TIER_FEATURES, TIER_LIMITS
+        if not key_row["is_mcp_key"] and not TIER_FEATURES[workspace["tier"]]["api_access"]:
             raise HTTPException(403, "API access requires the Professional or Enterprise plan")
-        from app.models.workspace import TIER_LIMITS
         limit = TIER_LIMITS[workspace["tier"]]["query_limit"]
         if limit is not None and workspace["queries_used_this_month"] >= limit:
             raise HTTPException(429, "Workspace has used all queries for this billing cycle")

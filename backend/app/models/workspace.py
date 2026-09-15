@@ -10,6 +10,15 @@ TIER_LIMITS = {
     "enterprise": {"query_limit": None, "token_budget": 10_000_000, "category_count": 7},
 }
 
+# Single source of truth for what each tier includes — read by both the entitlement checks
+# (public_api.py, api_keys.py) and the billing page's plan cards, so the two can't drift out of
+# sync the way the API/MCP gate briefly did.
+TIER_FEATURES = {
+    "starter": {"mcp": True, "api_access": False, "report_generation": False},
+    "professional": {"mcp": True, "api_access": True, "report_generation": True},
+    "enterprise": {"mcp": True, "api_access": True, "report_generation": True},
+}
+
 # Prices are ranges in the product spec (e.g. "₹4-5L") — billing uses the low end of each range
 # as the actual charged amount, since a mock payment flow needs one concrete number.
 TIER_PRICING_INR = {

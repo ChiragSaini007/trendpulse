@@ -33,11 +33,11 @@ async def create_api_key(req: CreateApiKeyRequest, current_user: dict = Depends(
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        # The plain REST API is a Professional/Enterprise feature; MCP keys are available on
-        # every plan — see public_api.py's matching runtime check.
+        # See public_api.py's matching runtime check and TIER_FEATURES for the source of truth.
         if not req.is_mcp_key:
+            from app.models.workspace import TIER_FEATURES
             tier = await conn.fetchval("SELECT tier FROM workspaces WHERE workspace_id = $1", current_user["workspace_id"])
-            if tier == "starter":
+            if not TIER_FEATURES[tier]["api_access"]:
                 raise HTTPException(403, "API access requires the Professional or Enterprise plan")
         await conn.execute(
             "INSERT INTO api_keys (key_id, workspace_id, name, hashed_key, key_prefix, "

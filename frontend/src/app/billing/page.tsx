@@ -1,10 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Check, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
+import { cn } from "@/lib/utils";
+
+interface PlanFeatures {
+  mcp: boolean;
+  api_access: boolean;
+  report_generation: boolean;
+}
 
 interface PlanInfo {
   query_limit: number | null;
@@ -12,7 +20,14 @@ interface PlanInfo {
   category_count: number;
   monthly_price: number;
   display: string;
+  features: PlanFeatures;
 }
+
+const FEATURE_LABELS: { key: keyof PlanFeatures; label: string }[] = [
+  { key: "mcp", label: "MCP" },
+  { key: "api_access", label: "API access" },
+  { key: "report_generation", label: "Generate Report" },
+];
 
 interface BillingData {
   current_tier: string;
@@ -85,6 +100,24 @@ export default function BillingPage() {
                   <div>{(plan.token_budget / 1_000_000).toFixed(plan.token_budget % 1_000_000 ? 1 : 0)}M tokens/mo</div>
                   <div>{plan.category_count} categories</div>
                 </div>
+                <div className="mt-3 space-y-1 border-t border-border pt-3 text-xs">
+                  {FEATURE_LABELS.map((f) => {
+                    const included = plan.features[f.key];
+                    return (
+                      <div
+                        key={f.key}
+                        className={cn("flex items-center gap-1.5", included ? "text-foreground/80" : "text-muted-foreground/50")}
+                      >
+                        {included ? (
+                          <Check className="size-3.5 shrink-0 text-[var(--stage-emerging)]" />
+                        ) : (
+                          <X className="size-3.5 shrink-0" />
+                        )}
+                        {f.label}
+                      </div>
+                    );
+                  })}
+                </div>
                 <Button
                   size="sm"
                   variant={isCurrent ? "outline" : "default"}
@@ -97,6 +130,20 @@ export default function BillingPage() {
               </div>
             );
           })}
+        </div>
+
+        <div className="rounded-lg border border-border bg-card p-4">
+          <div className="text-sm font-medium">Custom Report</div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Need something beyond the standard categories — a different cadence, a bespoke
+            format, or analysis outside your plan&apos;s scope? Reach out and we&apos;ll scope it
+            with you directly.
+          </p>
+          <a href="mailto:chirag.saini@galleri5.com?subject=Custom%20Report%20Inquiry">
+            <Button size="sm" variant="outline" className="mt-3">
+              Reach out to us
+            </Button>
+          </a>
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">
