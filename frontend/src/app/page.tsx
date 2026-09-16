@@ -160,9 +160,6 @@ export default function LandingPage() {
             </div>
           ))}
         </div>
-        <p className="mt-8 text-center text-xs text-muted-foreground">
-          Built for FMCG, D2C, and Beauty brand teams.
-        </p>
       </section>
 
       <section className="mx-auto max-w-6xl px-6 pb-20">
