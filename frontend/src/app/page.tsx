@@ -16,14 +16,53 @@ const FEATURES = [
   },
   {
     title: "Grounded in real data, never guesses",
-    body: "Every answer cites real post counts, WoW velocity, hooks, and creators from a curated pool of 200,000 Instagram creators.",
+    body: "Every answer cites real post counts, WoW velocity, hooks, and creators from a curated pool of over 1 million Instagram creators.",
   },
 ];
 
 const STATS = [
-  { value: "200K+", label: "creators tracked", color: "var(--stage-emerging)" },
-  { value: "7", label: "trend categories", color: "var(--stage-accelerating)" },
-  { value: "Weekly", label: "data refresh", color: "var(--stage-peak)" },
+  { value: "1M+", label: "creators tracked", color: "var(--stage-emerging)" },
+  { value: "Multiple", label: "categories tracked", color: "var(--stage-accelerating)" },
+  { value: "Daily", label: "data refresh", color: "var(--stage-peak)" },
+];
+
+const HOW_IT_WORKS = [
+  {
+    step: "1",
+    title: "Ask",
+    body: "Type what you want to know in plain language — no dashboard, no filters to learn.",
+  },
+  {
+    step: "2",
+    title: "Get a grounded answer",
+    body: "Every answer cites real post counts, WoW velocity, hooks, and creators — never a guess.",
+  },
+  {
+    step: "3",
+    title: "Brief creators before it peaks",
+    body: "See exactly where a trend sits in its lifecycle, and move while there's still room to run.",
+  },
+];
+
+const PAST_CLIENTS = ["Shein India", "HUL", "Myntra", "H&M", "L'Oréal"];
+
+const FAQ = [
+  {
+    q: "What platform does TrendPulse cover?",
+    a: "Instagram, today. Every trend is grounded in real post counts, engagement, hooks, and creators — nothing fabricated or extrapolated from another platform.",
+  },
+  {
+    q: "What categories can I track?",
+    a: "Beauty & Personal Care, Fashion, Food & Nutrition, Home & Decor, Health & Wellness, Travel, and Entertainment & Lifestyle. How many you can track at once depends on your plan.",
+  },
+  {
+    q: "How is this different from a social listening dashboard?",
+    a: "You ask a question and get a straight answer, not a dashboard you have to learn to query. Structured trend data still backs every answer — you just don't have to go dig for it.",
+  },
+  {
+    q: "Can I turn what I find into a shareable report?",
+    a: "Yes — Professional and Enterprise plans include Generate Report, which turns any set of trends into a polished document or presentation in a couple of clicks.",
+  },
 ];
 
 export default function LandingPage() {
@@ -76,6 +115,19 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <section className="mx-auto max-w-6xl px-6 pb-10">
+        <p className="text-center text-[11px] uppercase tracking-wide text-muted-foreground">
+          Trends previously managed for teams at
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
+          {PAST_CLIENTS.map((c) => (
+            <span key={c} className="text-sm font-semibold tracking-tight text-muted-foreground/70">
+              {c}
+            </span>
+          ))}
+        </div>
+      </section>
+
       <section className="mx-auto max-w-6xl px-6 pb-14">
         <div className="grid grid-cols-3 gap-4 rounded-lg border border-border bg-card px-6 py-6 sm:px-10 sm:py-8">
           {STATS.map((s) => (
@@ -102,6 +154,69 @@ export default function LandingPage() {
           Built for FMCG, D2C, and Beauty brand teams.
         </p>
       </section>
+
+      <section className="mx-auto max-w-6xl px-6 pb-20">
+        <h2 className="text-center text-2xl font-bold tracking-tight sm:text-3xl">How it works</h2>
+        <div className="mt-10 grid gap-8 sm:grid-cols-3">
+          {HOW_IT_WORKS.map((s) => (
+            <div key={s.step} className="flex flex-col items-start">
+              <div className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+                {s.step}
+              </div>
+              <div className="mt-3 text-sm font-medium">{s.title}</div>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{s.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-6 pb-20">
+        <h2 className="text-center text-2xl font-bold tracking-tight sm:text-3xl">
+          See it before you use it
+        </h2>
+        <p className="mx-auto mt-2 max-w-md text-center text-sm text-muted-foreground">
+          The actual chat interface — grounded answers, lifecycle-staged trend cards, and real
+          imagery, every time.
+        </p>
+        <div className="relative mt-8 aspect-[16/10] w-full overflow-hidden rounded-lg border border-border">
+          <Image src="/product-preview.png" alt="TrendPulse chat interface showing trend cards" fill className="object-cover object-top" />
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-6 pb-20">
+        <h2 className="text-center text-2xl font-bold tracking-tight sm:text-3xl">
+          Frequently asked
+        </h2>
+        <div className="mx-auto mt-8 max-w-2xl divide-y divide-border rounded-lg border border-border">
+          {FAQ.map((f) => (
+            <div key={f.q} className="p-5">
+              <div className="text-sm font-medium">{f.q}</div>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{f.a}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-6 pb-20">
+        <div className="flex flex-col items-center rounded-lg border border-border bg-card px-6 py-12 text-center">
+          <h2 className="max-w-lg text-2xl font-bold tracking-tight sm:text-3xl">
+            Stop briefing creators on trends that already peaked.
+          </h2>
+          <div className="mt-6 flex gap-3">
+            <RequestDemoButton />
+            <Link href="/chat">
+              <Button variant="outline">See it in action</Button>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <footer className="border-t border-border">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-6 py-8 text-xs text-muted-foreground sm:flex-row">
+          <span>TrendPulse — Instagram trend intelligence for brand managers.</span>
+          <span>&copy; {new Date().getFullYear()} TrendPulse. All rights reserved.</span>
+        </div>
+      </footer>
     </div>
   );
 }
