@@ -11,6 +11,23 @@ from app.services.db import get_pool
 router = APIRouter(prefix="/api/usage", tags=["usage"])
 
 
+def _zero_filled_daily(rows: list, window_start: datetime) -> list[dict]:
+    """The query only returns rows for days with activity — a sparse/new workspace would
+    otherwise send the frontend a 1-2 point series, which its bar chart (each bar sized
+    `flex-1`, one hue) renders as a single giant block rather than a real 30-day chart. Fill
+    every day in the window so the chart always shows a full, evenly-spaced series."""
+    by_date = {r["day"].date(): r for r in rows}
+    start_date = window_start.date()
+    today = datetime.now(timezone.utc).date()
+    days = (today - start_date).days + 1
+    out = []
+    for i in range(days):
+        d = start_date + timedelta(days=i)
+        r = by_date.get(d)
+        out.append({"date": d.isoformat(), "queries": r["queries"] if r else 0, "tokens": r["tokens"] if r else 0})
+    return out
+
+
 @router.get("/{workspace_id}")
 async def get_usage(workspace_id: str, current_user: dict = Depends(require_workspace_member)):
     require_same_workspace(current_user, workspace_id)
@@ -75,7 +92,7 @@ async def get_usage(workspace_id: str, current_user: dict = Depends(require_work
         "token_budget": tokens_available,
         "token_top_up_balance": workspace["token_top_up_balance"],
         "billing_cycle_reset_date": next_reset.date().isoformat(),
-        "daily": [{"date": r["day"].date().isoformat(), "queries": r["queries"], "tokens": r["tokens"]} for r in daily_rows],
+        "daily": _zero_filled_daily(daily_rows, window_start),
         "top_queries": [
             {"query_text": r["query_text"], "total_tokens": r["total_tokens"], "timestamp": r["timestamp"].isoformat()}
             for r in top_queries

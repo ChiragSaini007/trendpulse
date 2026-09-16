@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Lock } from "lucide-react";
+import { Lock, FileText } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api, type Report } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
@@ -138,17 +139,12 @@ export default function ReportsPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Reports</h1>
-          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
-            Professional &amp; Enterprise
-          </span>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Turn real trend data into a written report or slide deck — grounded by GPT-4o, rendered
-          with Gamma. Each report consumes from this workspace&apos;s shared token budget, same as
-          chat.
-        </p>
+        <PageHeader
+          icon={FileText}
+          title="Reports"
+          badge="Professional & Enterprise"
+          subtitle="Turn real trend data into a written report or slide deck — grounded by GPT-4o, rendered with Gamma. Each report consumes from this workspace's shared token budget, same as chat."
+        />
 
         {!reportsEnabled && (
           <div className="rounded-lg border border-primary/40 bg-primary/10 p-4">

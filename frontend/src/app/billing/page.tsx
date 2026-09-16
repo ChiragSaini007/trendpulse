@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, X, CreditCard } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
@@ -80,11 +81,13 @@ export default function BillingPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-        <h1 className="text-lg font-semibold">Billing</h1>
+        <PageHeader icon={CreditCard} title="Billing" />
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="text-xs text-muted-foreground">Current plan</div>
-          <div className="mt-1 text-lg font-medium capitalize">{data.current_tier}</div>
+          <div className="mt-1 text-2xl font-bold capitalize" style={{ color: "var(--primary)" }}>
+            {data.current_tier}
+          </div>
           <div className="text-sm text-muted-foreground">{data.current_plan.display}</div>
           <p className="mt-2 text-[11px] text-muted-foreground">
             No payment gateway is connected yet — upgrades apply immediately and are recorded as
@@ -97,7 +100,13 @@ export default function BillingPage() {
             const plan = data.plans[tier];
             const isCurrent = tier === data.current_tier;
             return (
-              <div key={tier} className="flex flex-col rounded-lg border border-border bg-card p-4">
+              <div
+                key={tier}
+                className={cn(
+                  "flex flex-col rounded-lg border bg-card p-4",
+                  isCurrent ? "border-primary ring-1 ring-primary/30" : "border-border"
+                )}
+              >
                 <div className="text-sm font-medium capitalize">{tier}</div>
                 <div className="mt-1 text-xs text-muted-foreground">{plan.display}</div>
                 <div className="mt-3 space-y-1 text-xs text-muted-foreground">

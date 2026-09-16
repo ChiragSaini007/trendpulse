@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Settings as SettingsIcon } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/page-header";
 import { useCurrentUser } from "@/lib/current-user-context";
 
 const NOTIF_KEY = "trendpulse_notify_weekly_digest";
@@ -27,7 +29,7 @@ export default function SettingsPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-2xl space-y-6 px-4 py-6">
-        <h1 className="text-lg font-semibold">Settings</h1>
+        <PageHeader icon={SettingsIcon} title="Settings" />
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-3 text-sm font-medium">Profile</div>

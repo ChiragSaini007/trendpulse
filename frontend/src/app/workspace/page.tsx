@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Building2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
@@ -74,10 +76,7 @@ export default function WorkspacePage() {
     <AppShell>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
         <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold">{data.name}</h1>
-            <p className="text-xs text-muted-foreground">{data.company}</p>
-          </div>
+          <PageHeader icon={Building2} title={data.name} subtitle={data.company} />
           <span className="rounded-full border border-border px-2.5 py-1 text-xs capitalize text-muted-foreground">
             {data.tier}
           </span>

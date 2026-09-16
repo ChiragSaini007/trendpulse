@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Plug } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api, API_BASE_URL } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
@@ -48,12 +50,11 @@ export default function McpPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-        <h1 className="text-lg font-semibold">MCP Connector</h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          MCP (Model Context Protocol) lets you connect TrendPulse&apos;s trend data directly to
-          Claude, ChatGPT, or any MCP-compatible tool, so you can ask trend questions from
-          wherever you already work — without opening TrendPulse.
-        </p>
+        <PageHeader
+          icon={Plug}
+          title="MCP Connector"
+          subtitle="MCP (Model Context Protocol) lets you connect TrendPulse's trend data directly to Claude, ChatGPT, or any MCP-compatible tool, so you can ask trend questions from wherever you already work — without opening TrendPulse."
+        />
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-2 text-sm font-medium">Your MCP key</div>

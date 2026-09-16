@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Activity } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/page-header";
 import { UsageMeter } from "@/components/chat/usage-meter";
 import { DailyBarChart } from "@/components/usage/daily-bar-chart";
 import { Button } from "@/components/ui/button";
@@ -70,15 +72,31 @@ export default function UsagePage() {
     <AppShell>
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-6">
         <div className="flex items-center justify-between">
-          <h1 className="text-lg font-semibold">Usage</h1>
+          <PageHeader icon={Activity} title="Usage" />
           <span className="text-xs text-muted-foreground">
             Resets {new Date(data.billing_cycle_reset_date).toLocaleDateString(undefined, { month: "long", day: "numeric" })}
           </span>
         </div>
 
-        <div className="grid gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2">
-          <UsageMeter label="Queries this month" used={data.queries_used} limit={data.query_limit} />
-          <UsageMeter label="Tokens this month" used={data.tokens_used} limit={data.token_budget} />
+        <div className="grid gap-6 rounded-lg border border-border bg-card px-6 py-6 sm:grid-cols-2">
+          <div>
+            <div className="text-3xl font-bold tabular-nums" style={{ color: "var(--stage-accelerating)" }}>
+              {formatCompact(data.queries_used)}
+              {data.query_limit !== null && (
+                <span className="text-base font-medium text-muted-foreground"> / {formatCompact(data.query_limit)}</span>
+              )}
+            </div>
+            <div className="mb-2 mt-0.5 text-xs text-muted-foreground">queries this month</div>
+            <UsageMeter label="Queries this month" used={data.queries_used} limit={data.query_limit} hideLabel />
+          </div>
+          <div>
+            <div className="text-3xl font-bold tabular-nums" style={{ color: "var(--stage-peak)" }}>
+              {formatCompact(data.tokens_used)}
+              <span className="text-base font-medium text-muted-foreground"> / {formatCompact(data.token_budget)}</span>
+            </div>
+            <div className="mb-2 mt-0.5 text-xs text-muted-foreground">tokens this month</div>
+            <UsageMeter label="Tokens this month" used={data.tokens_used} limit={data.token_budget} hideLabel />
+          </div>
         </div>
 
         <div className="grid gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2">
