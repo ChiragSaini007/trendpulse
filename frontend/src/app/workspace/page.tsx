@@ -63,7 +63,7 @@ export default function WorkspacePage() {
   if (!data) {
     return (
       <AppShell>
-        <div className="p-6 text-sm text-muted-foreground">Loading…</div>
+        <div className="p-6 text-sm text-muted-foreground">Just a moment…</div>
       </AppShell>
     );
   }

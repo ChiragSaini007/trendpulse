@@ -57,7 +57,9 @@ export function Sidebar({
       <ScrollArea className="flex-1 px-2 py-3">
         <div className="flex flex-col gap-0.5">
           {conversations.length === 0 && (
-            <p className="px-2 py-4 text-xs text-muted-foreground">No conversations yet.</p>
+            <p className="px-2 py-4 text-xs text-muted-foreground">
+              No conversations yet — ask something to get started.
+            </p>
           )}
           {conversations.map((c) => (
             <button

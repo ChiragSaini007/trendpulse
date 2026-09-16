@@ -161,7 +161,9 @@ export default function ApiKeysPage() {
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="space-y-2">
-          {keys.length === 0 && <p className="text-sm text-muted-foreground">No API keys yet.</p>}
+          {keys.length === 0 && (
+            <p className="text-sm text-muted-foreground">No API keys yet — create one to start calling the API.</p>
+          )}
           {keys.map((k) => (
             <div
               key={k.key_id}

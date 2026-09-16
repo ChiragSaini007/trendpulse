@@ -130,7 +130,7 @@ export default function ReportsPage() {
   if (!workspace) {
     return (
       <AppShell>
-        <div className="p-6 text-sm text-muted-foreground">Loading…</div>
+        <div className="p-6 text-sm text-muted-foreground">Just a moment…</div>
       </AppShell>
     );
   }
@@ -339,7 +339,9 @@ export default function ReportsPage() {
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-3 text-sm font-medium">Report history</div>
-          {reports.length === 0 && <p className="text-xs text-muted-foreground">No reports yet.</p>}
+          {reports.length === 0 && (
+            <p className="text-xs text-muted-foreground">No reports yet — generate your first one above.</p>
+          )}
           <div className="space-y-2">
             {reports.map((r) => (
               <div key={r.report_id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">

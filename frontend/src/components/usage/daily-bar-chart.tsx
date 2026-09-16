@@ -28,7 +28,9 @@ export function DailyBarChart({ data, color, label }: DailyBarChartProps) {
         )}
       </div>
       <div className="flex h-16 items-end gap-[2px]" onMouseLeave={() => setHovered(null)}>
-        {data.length === 0 && <span className="text-xs text-muted-foreground">No activity yet.</span>}
+        {data.length === 0 && (
+          <span className="text-xs text-muted-foreground">No activity yet — start a chat to see usage here.</span>
+        )}
         {data.map((d, i) => (
           <div
             key={d.date}

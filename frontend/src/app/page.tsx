@@ -1,46 +1,38 @@
+import Image from "next/image";
 import Link from "next/link";
 import { SignInButton, SignUpButton, Show, UserButton } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
 import { RequestDemoButton } from "@/components/request-demo-button";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const FEATURES = [
   {
     title: "Ask, don't dashboard",
-    body: "A conversation, not a BI tool you have to learn. Ask what's trending, get a grounded answer with the data behind it.",
+    body: "Skip the BI tool you have to learn. Just ask what's trending, and get a straight answer with the data behind it.",
   },
   {
     title: "See it before it peaks",
-    body: "Lifecycle-staged trends — Emerging, Accelerating, Peak, Decelerating — so you brief creators while a trend still has room to run.",
+    body: "Trends come lifecycle-staged — Emerging, Accelerating, Peak, Decelerating — so you can brief creators while there's still room to run.",
   },
   {
-    title: "Grounded in real data, not guesses",
-    body: "Every answer cites actual post counts, WoW velocity, hooks, and creators from a curated pool of 200,000 Instagram creators — never fabricated.",
+    title: "Grounded in real data, never guesses",
+    body: "Every answer cites real post counts, WoW velocity, hooks, and creators from a curated pool of 200,000 Instagram creators.",
   },
 ];
 
-// No product screenshots per design.md — the UI hasn't been through its live critic-loop pass
-// yet. Abstract, typography-led composition instead: a faint upward trend line stands in for
-// "data" without claiming to be a real screen.
-function TrendLine() {
-  return (
-    <svg viewBox="0 0 400 120" className="h-full w-full" preserveAspectRatio="none" aria-hidden>
-      <polyline
-        points="0,100 60,90 100,95 140,60 180,70 220,35 260,45 300,15 340,25 400,5"
-        fill="none"
-        stroke="var(--stage-emerging)"
-        strokeWidth="1.5"
-        strokeOpacity="0.35"
-      />
-    </svg>
-  );
-}
+const STATS = [
+  { value: "200K+", label: "creators tracked", color: "var(--stage-emerging)" },
+  { value: "7", label: "trend categories", color: "var(--stage-accelerating)" },
+  { value: "Weekly", label: "data refresh", color: "var(--stage-peak)" },
+];
 
 export default function LandingPage() {
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <header className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
+      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
         <span className="text-sm font-semibold tracking-tight">TrendPulse</span>
         <div className="flex items-center gap-3">
+          <ThemeToggle />
           <Show when="signed-out">
             <SignInButton mode="modal">
               <Button size="sm" variant="outline">
@@ -62,27 +54,42 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <section className="relative mx-auto flex max-w-5xl flex-col items-start justify-center px-6 pb-16 pt-8 sm:pt-20">
-        <div className="pointer-events-none absolute inset-x-6 top-0 h-40 opacity-60">
-          <TrendLine />
+      <section className="mx-auto grid max-w-6xl items-center gap-10 px-6 pb-16 pt-8 sm:pt-16 lg:grid-cols-[1.1fr_0.9fr] lg:gap-6">
+        <div className="flex flex-col items-start">
+          <h1 className="max-w-xl text-4xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
+            Spot the trend before everyone else brief creators on it.
+          </h1>
+          <p className="mt-5 max-w-lg text-base text-muted-foreground sm:text-lg">
+            TrendPulse is a chat-based Instagram trend intelligence platform for brand managers —
+            ask what&apos;s trending, which creators are activating it, and how it&apos;s
+            performing, in plain language.
+          </p>
+          <div className="mt-7 flex gap-3">
+            <RequestDemoButton />
+            <Link href="/chat">
+              <Button variant="outline">See it in action</Button>
+            </Link>
+          </div>
         </div>
-        <h1 className="relative max-w-2xl text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-          Your competitors brief creators on trends that have already peaked. You won&apos;t.
-        </h1>
-        <p className="relative mt-4 max-w-xl text-sm text-muted-foreground sm:text-base">
-          TrendPulse is a chat-based Instagram trend intelligence platform for brand managers —
-          ask what&apos;s trending, which creators are activating it, and how it&apos;s performing,
-          in plain language.
-        </p>
-        <div className="relative mt-6 flex gap-3">
-          <RequestDemoButton />
-          <Link href="/chat">
-            <Button variant="outline">See it in action</Button>
-          </Link>
+        <div className="relative aspect-[3/2] w-full overflow-hidden rounded-lg border border-border">
+          <Image src="/hero.png" alt="" fill priority className="object-cover" />
         </div>
       </section>
 
-      <section className="mx-auto max-w-5xl px-6 pb-20">
+      <section className="mx-auto max-w-6xl px-6 pb-14">
+        <div className="grid grid-cols-3 gap-4 rounded-lg border border-border bg-card px-6 py-6 sm:px-10 sm:py-8">
+          {STATS.map((s) => (
+            <div key={s.label} className="text-center">
+              <div className="text-2xl font-bold tabular-nums sm:text-4xl" style={{ color: s.color }}>
+                {s.value}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground sm:text-sm">{s.label}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-6 pb-20">
         <div className="grid gap-4 sm:grid-cols-3">
           {FEATURES.map((f) => (
             <div key={f.title} className="rounded-lg border border-border p-5">

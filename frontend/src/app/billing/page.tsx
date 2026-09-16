@@ -72,7 +72,7 @@ export default function BillingPage() {
   if (!data) {
     return (
       <AppShell>
-        <div className="p-6 text-sm text-muted-foreground">Loading…</div>
+        <div className="p-6 text-sm text-muted-foreground">Just a moment…</div>
       </AppShell>
     );
   }
@@ -154,7 +154,9 @@ export default function BillingPage() {
 
         <div className="rounded-lg border border-border bg-card p-4">
           <div className="mb-3 text-sm font-medium">Invoice history</div>
-          {data.invoices.length === 0 && <p className="text-xs text-muted-foreground">No invoices yet.</p>}
+          {data.invoices.length === 0 && (
+            <p className="text-xs text-muted-foreground">No invoices yet — they&apos;ll appear here after your first billing cycle.</p>
+          )}
           <div className="space-y-2">
             {data.invoices.map((inv) => (
               <div key={inv.invoice_id} className="flex items-center justify-between text-xs">
