@@ -131,7 +131,17 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API}${path}`, { ...init, headers });
   if (!response.ok) {
     const body = await response.text().catch(() => "");
-    throw new Error(`${init?.method ?? "GET"} ${path} failed (${response.status}): ${body}`);
+    // FastAPI's HTTPException bodies are {"detail": "human-readable message"} — surface that
+    // directly rather than the raw "POST /x failed (409): {...}" dump callers used to show
+    // verbatim in the UI. Falls back to the raw body for non-JSON or shapeless error responses.
+    let message = body;
+    try {
+      const parsed = JSON.parse(body);
+      if (typeof parsed.detail === "string") message = parsed.detail;
+    } catch {
+      // not JSON — keep the raw body text
+    }
+    throw new Error(message || `Request failed (${response.status})`);
   }
   return response.json();
 }

@@ -96,7 +96,15 @@ export default function OnboardingPage() {
                 key={t}
                 onClick={() => {
                   setTier(t);
-                  setCategories((prev) => prev.slice(0, TIER_LIMITS[t].categoryCount ?? prev.length));
+                  const newLimit = TIER_LIMITS[t].categoryCount;
+                  // A tier that unlocks every category (limit is null/unlimited, or equals the
+                  // full taxonomy) should track everything by default — no reason to make the
+                  // user re-click 7 chips they already unlocked by picking this plan.
+                  if (newLimit === null || newLimit >= CATEGORIES.length) {
+                    setCategories([...CATEGORIES]);
+                  } else {
+                    setCategories((prev) => prev.slice(0, newLimit));
+                  }
                 }}
                 className={cn(
                   "rounded-md border px-2 py-2 text-xs capitalize transition-colors",

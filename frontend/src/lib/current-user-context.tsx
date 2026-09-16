@@ -42,11 +42,18 @@ export function CurrentUserProvider({ children }: { children: React.ReactNode })
   }, [isLoaded, load]);
 
   // Centralized onboarding gate: any signed-in user with no workspace yet gets sent to
-  // /onboarding, from wherever they landed — avoids repeating this check on every page.
+  // /onboarding, from wherever they landed — avoids repeating this check on every page. The
+  // reverse also holds: a user who already has a workspace (e.g. followed a stale link, or hit
+  // back after finishing onboarding) gets sent to /chat instead of being allowed to submit the
+  // onboarding form again, which the backend hard-rejects with 409 "You already belong to a
+  // workspace" — one workspace per user is an intentional rule, not a bug, but a signed-in user
+  // should never be able to reach a form that can only ever fail.
   useEffect(() => {
     if (!isLoaded || state.loading || !isSignedIn) return;
     if (state.workspace_id === null && pathname !== "/onboarding") {
       router.replace("/onboarding");
+    } else if (state.workspace_id !== null && pathname === "/onboarding") {
+      router.replace("/chat");
     }
   }, [isLoaded, isSignedIn, state.loading, state.workspace_id, pathname, router]);
 
