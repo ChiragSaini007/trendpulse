@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { UserButton } from "@clerk/nextjs";
 import { useCurrentUser } from "@/lib/current-user-context";
 import { cn } from "@/lib/utils";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV_ITEMS = [
   { href: "/chat", label: "Chat" },
@@ -45,6 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
+        <ThemeToggle />
         <UserButton />
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
