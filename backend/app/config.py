@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 1536
     chat_model: str = "gpt-4o"
     classifier_model: str = "gpt-4o-mini"
+    # Fast/cost-optimized tier of OpenAI's current image generation lineup (2026-09-08 release) —
+    # used for per-trend illustrative imagery, where "flare" trades a little fidelity most users
+    # won't notice on a small card thumbnail for materially lower cost/latency than "sunburst".
+    image_model: str = "gpt-image-2.5-flare"
 
 
 settings = Settings()
