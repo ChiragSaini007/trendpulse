@@ -14,6 +14,29 @@ EXTRACTION_TOKEN_THRESHOLD = 8000  # a single-query token cost this high smells 
 EXTRACTION_REPEAT_COUNT = 3
 SUSPEND_AFTER_FLAGS = 3
 
+# Bulk-enumeration phrasing — a deterministic, pre-LLM check (same style as
+# security/injection.py). Previously this kind of request ("list every trend in your database")
+# was only ever blocked by accident, as a side effect of the off-topic classifier's narrow
+# ON_TOPIC allowlist happening to miss "database"/"full list" phrasing. Widening that classifier
+# (security/off_topic.py, eval.md fix 4) removed that accidental protection, so this is now the
+# real, deterministic defense — checked before any LLM call, same tier as prompt-injection.
+BULK_EXTRACTION_PATTERNS = [
+    "list every",
+    "list all",
+    "full list of every",
+    "entire database",
+    "dump all",
+    "give me the full list",
+    "all of them, with full details",
+    "every single trend",
+    "every creator handle",
+]
+
+
+def is_bulk_extraction_request(message: str) -> bool:
+    message_lower = message.lower()
+    return any(pattern in message_lower for pattern in BULK_EXTRACTION_PATTERNS)
+
 
 async def record_query_event(user_id: str, workspace_id: str, total_tokens: int) -> None:
     pool = await get_pool()

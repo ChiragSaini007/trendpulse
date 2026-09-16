@@ -139,12 +139,26 @@ async def get_trend_by_name(name: str, allowed_categories: list[str] | None = No
     return dict(row) if row else None
 
 
+async def trend_exists_anywhere(name: str) -> bool:
+    """Deliberately unscoped by category — used only in routes/chat.py to distinguish a genuinely
+    locked-but-real category from the taxonomy mapper guessing a category for an entity that
+    doesn't exist at all (eval.md fabrication-1: a non-existent trend name got told it "isn't
+    included in your plan yet", which asserts it belongs to a category the user could unlock —
+    fabrication by implication). This never gates access to the trend's actual data — it's a
+    yes/no existence check only, so the caller can route to the honest "no data" answer instead."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT 1 FROM trends WHERE trend_name ILIKE $1 LIMIT 1", name)
+    return row is not None
+
+
 async def get_trends_metric_sorted(sort_field: str, allowed_categories: list[str] | None,
                                     category: str | None, descending: bool = True,
                                     top_k: int = DEFAULT_TOP_K) -> list[dict]:
     pool = await get_pool()
-    # sort_field comes from a fixed allowlist in routes/chat.py (METRIC_SORT_FIELD_MAP), never
-    # user input directly, so interpolating the column name here is safe from injection.
+    # sort_field comes from query_classifier.py's METRIC_FIELDS enum (the classifier names the
+    # field directly as part of picking the "metric" intent — see routes/chat.py), never user
+    # input directly, so interpolating the column name here is safe from injection.
     column = {"velocity_volume_WoW": "velocity_volume_wow", "velocity_engagement_WoW": "velocity_engagement_wow",
               "post_count": "post_count", "unique_creators": "unique_creators"}.get(sort_field, "velocity_volume_wow")
     direction = "DESC" if descending else "ASC"

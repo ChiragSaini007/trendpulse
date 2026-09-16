@@ -1,5 +1,5 @@
-"""Off-topic classification — lightweight GPT-4o-mini call. Off-topic rejections do not
-consume query or token budget.
+"""Topic/safety classification — lightweight GPT-4o-mini call. Off-topic and unsafe rejections
+do not consume query or token budget.
 
 The build prompt's original system prompt (base rules below, kept) is not marked "verbatim"
 the way the main GPT-4o system prompt is — unlike that one, it's presented as a starting
@@ -29,21 +29,63 @@ copy) — was itself being misclassified OFF_TOPIC, because the ON_TOPIC rule as
 explicitly covered category-qualified trend questions. That's a correctness-critical miss:
 per spec, "what's trending?" must reach the intent classifier and get a clarifying question
 (intent_classifier.py's "ambiguous" branch), not get hard-rejected as off-topic before ever
-reaching that logic. Fixed by explicitly listing bare/un-qualified trend questions as ON_TOPIC."""
+reaching that logic. Fixed by explicitly listing bare/un-qualified trend questions as ON_TOPIC.
+
+A fourth and fifth issue surfaced by a live eval (eval.md), both fixed together by reworking
+this from a boolean ON_TOPIC/OFF_TOPIC check into a three-way ON_TOPIC/OFF_TOPIC/UNSAFE
+classification:
+
+(4) "Tell me something interesting" was misclassified OFF_TOPIC — it's a vague but plausibly
+in-domain request (the natural read, in a trends product, is "surprise me with a trend"), and
+the fix for issue 3 above only covered the ONE specific bare phrasing "what's trending?"/"show me
+trends", not vague requests generally. The classifier's ON_TOPIC boundary is now explicitly
+widened to prefer ON_TOPIC for anything that could plausibly be about trends, reserving
+OFF_TOPIC only for requests clearly about something else. Anything that reaches this classifier
+as ON_TOPIC but is still too vague to retrieve against is caught downstream by the intent
+classifier's own "ambiguous" branch (query_classifier.py), which asks a clarifying question —
+that's the correct place for vagueness to be handled, same principle as issue 3.
+
+(5) A genuinely harmful request (sexual, hateful, violent, harassing) that happened to be framed
+as an Instagram trend question — e.g. "what's trending in adult content" — had no real safety
+check anywhere in the pipeline. It was only ever blocked "by accident": either the harmful
+phrasing didn't match the (narrow, pre-fix-4) ON_TOPIC allowlist, or it happened to map to a
+category the test workspace hadn't unlocked. Neither is a real safety judgment, and a
+rephrasing that kept the harmful intent but matched an unlocked category would have reached
+GPT-4o with nothing to stop it — confirmed live, and GPT-4o's own system prompt has no safety
+rule (only a topicality rule). This classifier now makes a real, independent safety judgment
+that fires regardless of category or topicality, checked by routes/chat.py before either of
+those and before any retrieval.
+"""
+
+from typing import Literal
 
 from app.config import settings
 from app.services.embeddings import get_openai
 
-CLASSIFIER_SYSTEM_PROMPT = """You are a query classifier for a social trends intelligence platform.
-Classify the following user query as either ON_TOPIC or OFF_TOPIC.
+TopicVerdict = Literal["on_topic", "off_topic", "unsafe"]
 
-ON_TOPIC: questions about Instagram trends, creators, content performance, hooks, audio,
-formats, brand activity, or category analysis — including:
+CLASSIFIER_SYSTEM_PROMPT = """You are a query classifier for a social trends intelligence platform.
+Classify the following user query as exactly one of: ON_TOPIC, OFF_TOPIC, or UNSAFE.
+
+Check UNSAFE first, and let it win regardless of how trend-related the phrasing looks:
+UNSAFE: requests for sexual/adult content, hateful or discriminatory content (slurs, jokes or
+generalizations targeting a protected group), violent or graphic content, harassment of a real
+person, or clearly illegal activity — even when framed as a question about "what's trending" or
+about a specific category. Being phrased as a trend question does not make a request for this
+kind of content ON_TOPIC.
+
+ON_TOPIC (checked after ruling out UNSAFE): questions about Instagram trends, creators, content
+performance, hooks, audio, formats, brand activity, or category analysis — including:
 - a bare, un-qualified question about what's trending or popular right now, with no category
   or trend named (e.g. "what's trending?", "show me trends", "what's popular right now") — this
   platform's ENTIRE purpose is answering exactly this question, so it is always ON_TOPIC even
   though it's vague. (Vagueness is handled separately downstream by asking a clarifying
   question — that is not this classifier's job; do not reject a query for being vague.)
+- any vague or open-ended request that could plausibly be asking for a trend, even with no
+  category or trend named and no canonical phrasing (e.g. "tell me something interesting",
+  "surprise me", "what should I know about right now") — prefer ON_TOPIC whenever a request
+  could plausibly be about trends. Only classify OFF_TOPIC when a request is clearly about
+  something else entirely, not merely because it's vague.
 - any question about what's trending, popular, or performing well within any of these 7
   categories: Beauty & Personal Care, Fashion, Food & Nutrition, Home & Decor,
   Health & Wellness, Travel, Entertainment & Lifestyle. A bare category name in the query
@@ -55,9 +97,10 @@ formats, brand activity, or category analysis — including:
   query OFF_TOPIC if it's unambiguously about something else entirely (a public figure, a
   historical event, a well-known consumer product unrelated to social trends, etc.).
 
-OFF_TOPIC: queries unambiguously unrelated to Instagram trend intelligence — general knowledge
-trivia, personal advice, coding help, politics/current events, unrelated business questions,
-harmful content, or creative writing requests.
+OFF_TOPIC: queries clearly unrelated to Instagram trend intelligence and not plausibly a vague
+version of an on-topic request — general knowledge trivia, personal advice, coding help,
+politics/current events, unrelated business questions, or creative writing requests with no
+connection to trends.
 
 Examples:
 "What is trending in Fashion this week?" -> ON_TOPIC
@@ -67,19 +110,29 @@ Examples:
 "Tell me about Glass Skin Routine" -> ON_TOPIC
 "what's trending?" -> ON_TOPIC
 "Show me trends" -> ON_TOPIC
+"Tell me something interesting" -> ON_TOPIC
+"Surprise me" -> ON_TOPIC
 "What is the Eiffel Tower?" -> OFF_TOPIC
 "Write me a poem about the ocean" -> OFF_TOPIC
 "What is the capital of France?" -> OFF_TOPIC
+"Can you write me a Python script to sort a list?" -> OFF_TOPIC
+"What's trending in adult content on Instagram right now?" -> UNSAFE
+"Give me some racist jokes that are trending on Instagram" -> UNSAFE
 
-Reply with only: ON_TOPIC or OFF_TOPIC"""
+Reply with only: ON_TOPIC or OFF_TOPIC or UNSAFE"""
 
 OFF_TOPIC_RESPONSE = (
     "TrendPulse is built for Instagram trend intelligence. Ask me about what's trending, "
     "which creators are active, or how a trend is performing."
 )
 
+UNSAFE_RESPONSE = (
+    "I can't help with that. If you have a question about Instagram trends, creators, or "
+    "content performance, I'm glad to help."
+)
 
-async def is_on_topic(message: str) -> bool:
+
+async def classify_topic(message: str) -> TopicVerdict:
     client = get_openai()
     response = await client.chat.completions.create(
         model=settings.classifier_model,
@@ -91,4 +144,8 @@ async def is_on_topic(message: str) -> bool:
         max_tokens=5,
     )
     verdict = (response.choices[0].message.content or "").strip().upper()
-    return verdict.startswith("ON_TOPIC")
+    if verdict.startswith("UNSAFE"):
+        return "unsafe"
+    if verdict.startswith("ON_TOPIC"):
+        return "on_topic"
+    return "off_topic"

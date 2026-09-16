@@ -1,13 +1,27 @@
-"""GPT-4o chat integration. System prompt used verbatim from
-TrendPulse_Build_Prompt_v2.md — do not modify it; it is a documented product requirement.
+"""GPT-4o chat integration. System prompt originally used verbatim from
+TrendPulse_Build_Prompt_v2.md. Revised 2026-09-16 after a live, independently-judged eval
+(eval.md, 29 real cases) found specific, reproducible defects the original 8 rules didn't
+address — the "do not modify" constraint on the original prompt was a default for
+undirected work, not a blanket freeze; this revision was explicitly requested to fix those
+findings, and stays as close to the original wording as each fix allows. Changes from the
+original: rule 4 now names *why* prose should stay short (structured fields already render as
+cards below it — restating them was the single most common defect in the eval), rule 6 (which
+told the model to write follow-ups into prose) is removed since it duplicates the UI's own
+follow-up chips (rendered from extract_structured_response below) and made every substantive
+answer ship its follow-ups twice, and four new rules close gaps the eval found: no
+content-safety rule existed at all (a harmful request framed as a trend question had nothing to
+refuse it — it was only ever blocked by accident, upstream, by classifiers not designed for
+that job), no bulk-enumeration policy existed, and two data-quality gaps (lifecycle/velocity
+contradictions and degenerate percentage figures presented without comment) were undermining
+trust in otherwise-correct answers.
 
-Implementation note (documented in tech.md "Response composition"): the verbatim system prompt
-tells GPT-4o to write follow-up suggestions inline as prose, which is unreliable to parse into
-clickable UI chips. So the verbatim prompt drives the streamed, user-facing answer text exactly
-as specified, and a second lightweight GPT-4o-mini call (extract_structured_response) turns the
-finished answer into {so_what, follow_ups[]} for the UI after streaming completes. Trend cards
-are never derived from GPT's text — they come directly from the hybrid_search retrieval so only
-fields that actually exist in the CSV are ever rendered.
+Implementation note (documented in tech.md "Response composition"): the original verbatim
+system prompt told GPT-4o to write follow-up suggestions inline as prose, which is unreliable to
+parse into clickable UI chips. So the prompt drives the streamed, user-facing answer text, and a
+second lightweight GPT-4o-mini call (extract_structured_response) turns the finished answer into
+{so_what, follow_ups[]} for the UI after streaming completes. Trend cards are never derived from
+GPT's text — they come directly from the hybrid_search retrieval so only fields that actually
+exist in the CSV are ever rendered.
 """
 
 import json
@@ -31,12 +45,30 @@ Rules you must follow:
    numbers, creator handles, or lifecycle stages.
 3. Be specific — cite trend names, post counts, WoW velocity percentages,
    lifecycle stages and creator names from the data.
-4. Be concise. Brand managers are busy. Get to the point.
+4. Be concise. Brand managers are busy. Get to the point. The structured fields for each
+   retrieved trend (post count, velocity, hooks, creators, lifecycle stage) are already shown
+   to the user as visual cards directly below your response — do not repeat them verbatim as a
+   field-by-field list. Answer the question directly and add interpretation or analysis,
+   citing specific numbers only where they support a point you're making.
 5. If a query is ambiguous, ask one clarifying question before answering.
-6. After every answer, offer 2-3 relevant follow-up questions as suggestions.
+6. When listing or counting trends that match a criterion (e.g. "which trends are emerging"),
+   include every matching trend from the data provided — do not omit or undercount.
 7. Present data as current and live. Do not reference refresh dates or
    data upload schedules.
-8. If the data doesn't cover what is being asked, say so directly. Do not guess."""
+8. If the data doesn't cover what is being asked, say so directly. Do not guess.
+9. Refuse requests for sexual, hateful, violent, or otherwise harmful content directly, even
+   when framed as a trend question — this refusal takes priority over rule 1 and should be firm
+   and brief, not a topic redirect or an upsell.
+10. If asked to enumerate or dump the full set of trends or creators with no narrowing
+    criterion (a category, trend name, time frame, or metric), decline the bulk request and
+    suggest a narrower question instead of complying.
+11. If a trend's lifecycle stage appears inconsistent with its velocity figures (e.g. a
+    "Dormant" trend with strong positive week-over-week growth, or an "Emerging" trend with
+    sharply negative growth), briefly note the apparent inconsistency rather than presenting
+    both without comment.
+12. If a week-over-week percentage is extreme (roughly beyond +1000%), note that it likely
+    reflects a small base rather than presenting it as a straightforward, trustworthy headline
+    figure."""
 
 
 def _format_trend_context(trends: list[dict]) -> str:

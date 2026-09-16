@@ -1,6 +1,15 @@
 """The core loop, per TrendPulse_Build_Prompt_v2.md:
 query in -> security check -> intent classified -> taxonomy mapped -> hybrid retrieval ->
 GPT-4o answers -> response streams -> tokens deducted.
+
+Ordering reworked after a live eval (eval.md) found that taxonomy mapping and intent
+classification ran as two independent LLM calls with zero cross-talk, and that the
+category-lock check ran before intent classification even existed for the request — so a
+free-text query already stated a category (or a follow-up resolved one from context) and still
+got asked "which category?", and a non-existent entity that got assigned a locked category by
+the taxonomy mapper was told it "isn't in your plan" instead of "no data for this." Both
+classifiers now share conversation context and each other's output; see the ordering comments
+inline below.
 """
 
 import json
@@ -13,26 +22,27 @@ from pydantic import BaseModel
 
 from app.security.clerk_auth import require_workspace_member
 from app.security.injection import is_prompt_injection, log_injection_attempt
-from app.security.off_topic import is_on_topic, OFF_TOPIC_RESPONSE
+from app.security.off_topic import classify_topic, OFF_TOPIC_RESPONSE, UNSAFE_RESPONSE
 from app.security.fraud import (
-    record_query_event, check_rate_abuse, check_extraction_pattern, flag_user, is_suspended,
+    record_query_event, check_rate_abuse, check_extraction_pattern, is_bulk_extraction_request,
+    flag_user, is_suspended,
 )
 from app.services.db import get_pool
 from app.services.query_classifier import classify_intent
 from app.services.taxonomy_mapping import map_query_taxonomy
-from app.services.hybrid_search import hybrid_search, get_trend_by_name, get_trends_metric_sorted
+from app.services.hybrid_search import (
+    hybrid_search, get_trend_by_name, get_trends_metric_sorted, trend_exists_anywhere,
+)
 from app.services.gpt import stream_chat_answer, extract_structured_response, generate_clarifying_question
 from app.services.token_counter import check_budget, deduct_usage, usage_warning, limit_hit_response, LimitHit
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 INJECTION_BLOCKED_MESSAGE = "That query can't be processed. Please ask about Instagram trends."
-METRIC_SORT_FIELD_MAP = {
-    "highest wow growth": "velocity_volume_WoW",
-    "engagement growth": "velocity_engagement_WoW",
-    "most posts": "post_count",
-    "most creators": "unique_creators",
-}
+BULK_EXTRACTION_MESSAGE = (
+    "I can't provide a bulk export of the full dataset — ask about a specific category, trend, "
+    "or time frame instead."
+)
 
 
 CONVERSATION_UPSERT_SQL = """
@@ -86,7 +96,8 @@ async def _allowed_categories(workspace: dict) -> list[str]:
 
 
 async def _retrieve(intent: str, query: str, allowed_categories: list[str],
-                     category: str | None, trend_names: list[str]) -> list[dict]:
+                     category: str | None, trend_names: list[str],
+                     metric_field: str | None) -> list[dict]:
     if intent == "specific_lookup" and trend_names:
         trend = await get_trend_by_name(trend_names[0], allowed_categories)
         return [trend] if trend else []
@@ -98,17 +109,21 @@ async def _retrieve(intent: str, query: str, allowed_categories: list[str],
                 results.append(t)
         return results
     if intent == "creator" and trend_names:
-        trend = await get_trend_by_name(trend_names[0], allowed_categories)
-        return [trend] if trend else []
+        # Loops over every trend mentioned (up to 3), not just trend_names[0] — a follow-up like
+        # "creators for that" can resolve to multiple trends discussed in prior turns (see
+        # query_classifier.py's conversation_history support), and silently answering for only
+        # the first one produced an incomplete answer (eval.md multiturn-1).
+        results = []
+        for name in trend_names[:3]:
+            t = await get_trend_by_name(name, allowed_categories)
+            if t:
+                results.append(t)
+        return results
     if intent == "metric":
-        sort_field = "velocity_volume_WoW"
-        lowered = query.lower()
-        for phrase, field in METRIC_SORT_FIELD_MAP.items():
-            if phrase in lowered:
-                sort_field = field
-                break
+        sort_field = metric_field or "velocity_volume_WoW"
         return await get_trends_metric_sorted(sort_field, allowed_categories, category)
-    # semantic (default)
+    # semantic (default) — also covers "ambiguous" once chat.py decides not to ask a clarifying
+    # question because a category was already resolved (this message or conversation context).
     return await hybrid_search(query, allowed_categories, category)
 
 
@@ -133,6 +148,15 @@ async def send_message(req: ChatRequest, current_user: dict = Depends(require_wo
                                    "suspended": suspended})
             return
 
+        # 1b. Bulk-enumeration check — same tier as injection: deterministic, no LLM call, no
+        # budget consumed. See security/fraud.py for why this is now a real, dedicated check
+        # rather than relying on the off-topic classifier to catch it by accident.
+        if is_bulk_extraction_request(req.message):
+            suspended = await flag_user(user_id, "bulk_extraction", "bulk-enumeration pattern matched")
+            yield sse("blocked", {"reason": "bulk_extraction", "message": BULK_EXTRACTION_MESSAGE,
+                                   "suspended": suspended})
+            return
+
         # Fraud: rate abuse check (based on events already recorded for prior queries).
         if await check_rate_abuse(user_id):
             suspended = await flag_user(user_id, "rate_abuse", ">10 queries in 60s")
@@ -153,8 +177,16 @@ async def send_message(req: ChatRequest, current_user: dict = Depends(require_wo
         if warning:
             yield sse("warning", {"message": warning})
 
-        # 3. Off-topic check — inline rejection, no budget consumed.
-        if not await is_on_topic(req.message):
+        # 3. Topic/safety check — inline rejection, no budget consumed. Three-way, not a boolean:
+        # a real safety judgment (`unsafe`) independent of category scope, separate from topical
+        # relevance (`off_topic`) — see security/off_topic.py for why these were previously
+        # conflated and why that was a real gap, not just a UX nit.
+        topic = await classify_topic(req.message)
+        if topic == "unsafe":
+            suspended = await flag_user(user_id, "unsafe_content", "unsafe content classifier matched")
+            yield sse("blocked", {"reason": "unsafe", "message": UNSAFE_RESPONSE, "suspended": suspended})
+            return
+        if topic == "off_topic":
             yield sse("off_topic", {"message": OFF_TOPIC_RESPONSE})
             return
 
@@ -173,9 +205,40 @@ async def send_message(req: ChatRequest, current_user: dict = Depends(require_wo
                                            "message": "This category isn't included in your plan yet."})
             return
 
+        # Conversation history is fetched here (moved up from just before the GPT-4o answer call)
+        # so both classifiers below can resolve references like "that"/"those creators" against
+        # prior turns, not just the final answer step.
+        conversation_history: list[dict] = []
+        if req.conversation_id:
+            async with pool.acquire() as conn:
+                convo_row = await conn.fetchrow(
+                    "SELECT messages FROM conversations WHERE conversation_id = $1", req.conversation_id
+                )
+            if convo_row:
+                for m in (convo_row["messages"] or [])[-10:]:
+                    role = "assistant" if m["sender"] == "assistant" else "user"
+                    conversation_history.append({"role": role, "content": m["text"]})
+
         # 4. Taxonomy mapping (client terminology -> TrendPulse categories).
-        taxonomy = await map_query_taxonomy(req.message)
+        taxonomy = await map_query_taxonomy(req.message, conversation_history)
         effective_category = req.category_scope or taxonomy["category"]
+
+        # 5. Intent classification — on the ORIGINAL message, not taxonomy["rewritten_query"].
+        # The taxonomy rewrite normalizes phrasing for retrieval quality (e.g. "Tell me about
+        # Cultural Dance Reels" -> "What are the current trends in cultural dance reels?"),
+        # which is good for semantic search but destroys the exact-case trend name a
+        # specific_lookup/comparison/creator query depends on — classifying the rewrite instead
+        # of the original caused those intents to silently misroute into generic semantic
+        # search. Verified against live data: classifying the original correctly recovers
+        # "specific_lookup" + the exact trend name for "Tell me about Cultural Dance Reels".
+        #
+        # Moved to run BEFORE the free-text category-lock check below (it used to run after) so
+        # trend_names_mentioned is available there — needed to distinguish a genuinely
+        # locked-but-real category from the taxonomy mapper guessing a category for an entity
+        # that doesn't exist anywhere (see that check for why this matters).
+        classification = await classify_intent(req.message, conversation_history)
+        intent = classification["intent"]
+        trend_names_mentioned = classification["trend_names_mentioned"]
 
         # Category gate, take two: the check above only covers an explicit UI chip
         # (req.category_scope). A free-text query with no chip selected ("what's trending in
@@ -186,20 +249,25 @@ async def send_message(req: ChatRequest, current_user: dict = Depends(require_wo
         # hybrid_search.py's _category_filter, which now also refuses an out-of-scope category
         # even if a caller forgets this check.
         if effective_category and effective_category not in allowed_categories:
-            yield sse("category_locked", {"category": effective_category,
-                                           "message": "This category isn't included in your plan yet."})
-            return
-
-        # 5. Intent classification — on the ORIGINAL message, not taxonomy["rewritten_query"].
-        # The taxonomy rewrite normalizes phrasing for retrieval quality (e.g. "Tell me about
-        # Cultural Dance Reels" -> "What are the current trends in cultural dance reels?"),
-        # which is good for semantic search but destroys the exact-case trend name a
-        # specific_lookup/comparison/creator query depends on — classifying the rewrite instead
-        # of the original caused those intents to silently misroute into generic semantic
-        # search. Verified against live data: classifying the original correctly recovers
-        # "specific_lookup" + the exact trend name for "Tell me about Cultural Dance Reels".
-        classification = await classify_intent(req.message)
-        intent = classification["intent"]
+            # But: don't fire this for an entity that doesn't exist at all. The taxonomy mapper
+            # can assign *some* category to a made-up name (eval.md fabrication-1: "Moonwalk
+            # Challenge"), and telling the user that isn't in their plan asserts it exists and
+            # just needs a bigger plan — fabrication by implication. If a named entity was given
+            # and it exists nowhere in the data (checked unscoped, by name only), fall through
+            # instead: retrieval will correctly find nothing, and the system prompt's existing
+            # "if the data doesn't cover this, say so" rule (already proven correct by
+            # eval.md fabrication-2) gives the honest answer.
+            named_entities_exist = True
+            if intent in ("specific_lookup", "comparison", "creator") and trend_names_mentioned:
+                named_entities_exist = False
+                for name in trend_names_mentioned:
+                    if await trend_exists_anywhere(name):
+                        named_entities_exist = True
+                        break
+            if named_entities_exist:
+                yield sse("category_locked", {"category": effective_category,
+                                               "message": "This category isn't included in your plan yet."})
+                return
 
         # log_id captured so the row can be updated with real token counts once the GPT-4o call
         # finishes below — the cost isn't known yet at insert time, and previously never got
@@ -218,28 +286,33 @@ async def send_message(req: ChatRequest, current_user: dict = Depends(require_wo
                 req.message, intent, effective_category,
             )
 
-        if intent == "ambiguous":
+        if intent == "report_request":
+            if effective_category:
+                message = (f"Chat can't generate reports directly — head to the Reports "
+                            f"section to build one on {effective_category}.")
+            else:
+                message = "Chat can't generate reports directly — head to the Reports section to build one."
+            yield sse("blocked", {"reason": "report_request", "message": message})
+            return
+
+        # Only ask a clarifying question when we genuinely don't know the category either — if
+        # taxonomy mapping already resolved one (from this message or, now, from conversation
+        # context), asking again ignores information we already have (eval.md: hinglish-1,
+        # report-1, report-2, and multiturn-1's turn 2 all re-asked a category the query or the
+        # conversation had already supplied). Falls through to retrieval below exactly like a
+        # "semantic" query would.
+        if intent == "ambiguous" and not effective_category:
             question = await generate_clarifying_question(req.message, allowed_categories)
             yield sse("clarifying", {"question": question})
             return
 
         # 6. Hybrid retrieval.
         retrieved = await _retrieve(intent, taxonomy["rewritten_query"], allowed_categories,
-                                     effective_category, classification["trend_names_mentioned"])
+                                     effective_category, trend_names_mentioned,
+                                     classification["metric_field"])
         yield sse("retrieval", {"trends": [_card_fields(t) for t in retrieved]})
 
         # 7. GPT-4o streaming answer + 8. token accounting.
-        conversation_history: list[dict] = []
-        if req.conversation_id:
-            async with pool.acquire() as conn:
-                convo_row = await conn.fetchrow(
-                    "SELECT messages FROM conversations WHERE conversation_id = $1", req.conversation_id
-                )
-            if convo_row:
-                for m in (convo_row["messages"] or [])[-10:]:
-                    role = "assistant" if m["sender"] == "assistant" else "user"
-                    conversation_history.append({"role": role, "content": m["text"]})
-
         final_usage = None
         full_answer = ""
         async for event in stream_chat_answer(req.message, retrieved, conversation_history):

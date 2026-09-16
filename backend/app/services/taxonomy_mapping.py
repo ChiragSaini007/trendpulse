@@ -1,5 +1,8 @@
 """Query-time taxonomy mapping — client terminology to TrendPulse's 7 categories.
-Prompt used verbatim from TrendPulse_Build_Prompt_v2.md."""
+Prompt originally used verbatim from TrendPulse_Build_Prompt_v2.md; extended after a live eval
+(eval.md) found that a follow-up like "what about creators for that?" could never resolve a
+category, since this function only ever saw the current message. `conversation_history` lets the
+model resolve references the same way the final chat answer already can."""
 
 import json
 
@@ -16,8 +19,15 @@ TAXONOMY_MAPPING_PROMPT = """You are a query interpreter for a social trends pla
 6. Travel (Destinations, Experiences, Hospitality)
 7. Entertainment & Lifestyle (Cultural trends, Trending Audio, Content Formats)
 
+If prior conversation turns are included before the latest user query, use them to resolve
+references in the latest query — e.g. if the previous turn discussed Beauty & Personal Care
+trends and the latest query says "what about creators for that?", resolve the category to
+Beauty & Personal Care rather than returning null just because the latest query alone doesn't
+name a category.
+
 Given this user query, identify:
-- The most relevant category name (exact match from list above, or null if cross-category)
+- The most relevant category name (exact match from list above, or null if cross-category and
+  not resolvable from context)
 - The most relevant subcategory (or null)
 - Any brand names mentioned that should be treated as category signals
 - Rewrite the query in terms of the platform taxonomy for optimal retrieval
@@ -25,14 +35,16 @@ Given this user query, identify:
 Return JSON: {"category": "", "subcategory": "", "brands": [], "rewritten_query": ""}"""
 
 
-async def map_query_taxonomy(query: str) -> dict:
+async def map_query_taxonomy(query: str, conversation_history: list[dict] | None = None) -> dict:
     client = get_openai()
+    messages = [{"role": "system", "content": TAXONOMY_MAPPING_PROMPT}]
+    if conversation_history:
+        messages.extend(conversation_history)
+    messages.append({"role": "user", "content": query})
+
     response = await client.chat.completions.create(
         model=settings.classifier_model,
-        messages=[
-            {"role": "system", "content": TAXONOMY_MAPPING_PROMPT},
-            {"role": "user", "content": query},
-        ],
+        messages=messages,
         temperature=0,
         response_format={"type": "json_object"},
     )
