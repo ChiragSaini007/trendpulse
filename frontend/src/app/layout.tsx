@@ -1,6 +1,7 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { Inter, Geist_Mono } from "next/font/google";
+import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import { AuthTokenBridge } from "@/components/auth-token-bridge";
@@ -26,15 +27,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`dark ${inter.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <ClerkProvider appearance={clerkAppearance}>
-          <AuthTokenBridge />
-          <CurrentUserProvider>
-            <TooltipProvider delay={200}>{children}</TooltipProvider>
-          </CurrentUserProvider>
-        </ClerkProvider>
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+          <ClerkProvider appearance={clerkAppearance}>
+            <AuthTokenBridge />
+            <CurrentUserProvider>
+              <TooltipProvider delay={200}>{children}</TooltipProvider>
+            </CurrentUserProvider>
+          </ClerkProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

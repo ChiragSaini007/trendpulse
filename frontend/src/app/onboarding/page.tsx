@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Sparkles, Shirt, UtensilsCrossed, Home, HeartPulse, Plane, Clapperboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
@@ -10,6 +11,16 @@ import { TIER_LIMITS, type Tier } from "@/lib/tiers";
 import { cn } from "@/lib/utils";
 
 const TIER_ORDER: Tier[] = ["starter", "professional", "enterprise"];
+
+const CATEGORY_ICONS: Record<string, typeof Sparkles> = {
+  "Beauty & Personal Care": Sparkles,
+  Fashion: Shirt,
+  "Food & Nutrition": UtensilsCrossed,
+  "Home & Decor": Home,
+  "Health & Wellness": HeartPulse,
+  Travel: Plane,
+  "Entertainment & Lifestyle": Clapperboard,
+};
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -50,9 +61,9 @@ export default function OnboardingPage() {
     <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-lg space-y-6 rounded-lg border border-border bg-card p-6">
         <div>
-          <div className="text-sm font-semibold tracking-tight">Set up your workspace</div>
+          <div className="text-lg font-bold tracking-tight">Let&apos;s set up your workspace</div>
           <p className="mt-1 text-xs text-muted-foreground">
-            One workspace per team — you can invite teammates once you&apos;re in.
+            Takes about a minute. You can invite teammates and change any of this later.
           </p>
         </div>
 
@@ -85,7 +96,15 @@ export default function OnboardingPage() {
                 key={t}
                 onClick={() => {
                   setTier(t);
-                  setCategories((prev) => prev.slice(0, TIER_LIMITS[t].categoryCount ?? prev.length));
+                  const newLimit = TIER_LIMITS[t].categoryCount;
+                  // A tier that unlocks every category (limit is null/unlimited, or equals the
+                  // full taxonomy) should track everything by default — no reason to make the
+                  // user re-click 7 chips they already unlocked by picking this plan.
+                  if (newLimit === null || newLimit >= CATEGORIES.length) {
+                    setCategories([...CATEGORIES]);
+                  } else {
+                    setCategories((prev) => prev.slice(0, newLimit));
+                  }
                 }}
                 className={cn(
                   "rounded-md border px-2 py-2 text-xs capitalize transition-colors",
@@ -103,19 +122,20 @@ export default function OnboardingPage() {
 
         <div>
           <label className="mb-1.5 block text-xs text-muted-foreground">
-            Categories ({categories.length}/{limit ?? 7})
+            What do you want to track? ({categories.length}/{limit ?? 7})
           </label>
           <div className="flex flex-wrap gap-1.5">
             {CATEGORIES.map((c) => {
               const active = categories.includes(c);
               const disabled = !active && limit !== null && categories.length >= limit;
+              const Icon = CATEGORY_ICONS[c];
               return (
                 <button
                   key={c}
                   disabled={disabled}
                   onClick={() => toggleCategory(c)}
                   className={cn(
-                    "rounded-md border px-2.5 py-1 text-xs transition-colors",
+                    "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors",
                     active
                       ? "border-primary bg-primary/15 text-foreground"
                       : disabled
@@ -123,6 +143,7 @@ export default function OnboardingPage() {
                         : "border-border text-muted-foreground hover:text-foreground"
                   )}
                 >
+                  <Icon className="size-3.5" style={active ? { color: "var(--primary)" } : undefined} />
                   {c}
                 </button>
               );
@@ -137,7 +158,7 @@ export default function OnboardingPage() {
           disabled={submitting || !name.trim() || !company.trim() || categories.length === 0}
           onClick={submit}
         >
-          {submitting ? "Creating…" : "Create workspace"}
+          {submitting ? "Setting things up…" : "Create workspace"}
         </Button>
       </div>
     </div>

@@ -12,7 +12,12 @@ function ScrollArea({
   return (
     <ScrollAreaPrimitive.Root
       data-slot="scroll-area"
-      className={cn("relative", className)}
+      // min-h-0 is required whenever this is a flex child sized with flex-1 (both current
+      // usages are) — a flex item's default min-height:auto stops it shrinking below its
+      // content's height, so instead of scrolling internally it grows past the viewport and
+      // pushes whatever comes after it (e.g. chat's input bar) off-screen. A no-op outside a
+      // flex/grid context, so safe to always include.
+      className={cn("relative min-h-0", className)}
       {...props}
     >
       <ScrollAreaPrimitive.Viewport

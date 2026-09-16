@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { KeyRound } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { api, API_BASE_URL, type ApiKeyRow } from "@/lib/api";
 import { useCurrentUser } from "@/lib/current-user-context";
@@ -105,16 +107,12 @@ export default function ApiKeysPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">API Keys</h1>
-          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
-            Professional &amp; Enterprise
-          </span>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Query trend data programmatically without the chat interface. API calls consume from
-          this workspace&apos;s shared query budget.
-        </p>
+        <PageHeader
+          icon={KeyRound}
+          title="API Keys"
+          badge="Professional & Enterprise"
+          subtitle="Query trend data programmatically without the chat interface. API calls consume from this workspace's shared query budget."
+        />
 
         {tier !== null && !apiEnabled && (
           <div className="rounded-lg border border-primary/40 bg-primary/10 p-4">
@@ -161,7 +159,9 @@ export default function ApiKeysPage() {
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="space-y-2">
-          {keys.length === 0 && <p className="text-sm text-muted-foreground">No API keys yet.</p>}
+          {keys.length === 0 && (
+            <p className="text-sm text-muted-foreground">No API keys yet — create one to start calling the API.</p>
+          )}
           {keys.map((k) => (
             <div
               key={k.key_id}

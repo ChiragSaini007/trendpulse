@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.services.db import ensure_schema, close_pool
-from app.routes import chat, upload, workspace, usage, api_keys, billing, public_api, mcp, me, reports
+from app.routes import chat, upload, workspace, usage, api_keys, billing, public_api, mcp, me, reports, trend_images
 
 
 @asynccontextmanager
@@ -34,6 +34,7 @@ app.include_router(public_api.router)
 app.include_router(mcp.router)
 app.include_router(me.router)
 app.include_router(reports.router)
+app.include_router(trend_images.router)
 
 
 @app.get("/health")

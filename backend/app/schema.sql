@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS trends (
 CREATE INDEX IF NOT EXISTS trends_search_idx ON trends USING GIN (search_vector);
 CREATE INDEX IF NOT EXISTS trends_category_idx ON trends (category);
 CREATE INDEX IF NOT EXISTS trends_lifecycle_idx ON trends (lifecycle_stage);
+-- Generated once per trend, lazily, by routes/trend_images.py — cached permanently so a trend
+-- is never re-generated on later views. Added via ALTER for the same reason as
+-- workspaces.brand_name below: ensure_schema() re-runs this file verbatim on every startup.
+ALTER TABLE trends ADD COLUMN IF NOT EXISTS image_url text;
 
 CREATE OR REPLACE FUNCTION trends_search_vector_update() RETURNS trigger AS $$
 BEGIN
