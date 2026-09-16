@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { SignInButton, SignUpButton, Show, UserButton } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
@@ -117,7 +116,10 @@ export default function LandingPage() {
           </div>
         </div>
         <div className="relative aspect-[3/2] w-full overflow-hidden rounded-lg border border-border">
-          <Image src="/hero.png" alt="" fill priority className="object-cover" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- next/image's optimizer endpoint
+              intermittently served a blank/broken result for this asset; a plain <img>, same
+              pattern TrendCard already uses reliably, sidesteps that caching layer entirely. */}
+          <img src="/hero.png" alt="" className="absolute inset-0 size-full object-cover" />
         </div>
       </section>
 
@@ -186,7 +188,12 @@ export default function LandingPage() {
           imagery, every time.
         </p>
         <div className="relative mt-8 aspect-[16/10] w-full overflow-hidden rounded-lg border border-border">
-          <Image src="/product-preview.png" alt="TrendPulse chat interface showing trend cards" fill className="object-cover object-top" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- see hero image note above */}
+          <img
+            src="/product-preview.png"
+            alt="TrendPulse chat interface showing trend cards"
+            className="absolute inset-0 size-full object-cover object-top"
+          />
         </div>
       </section>
 
