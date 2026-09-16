@@ -44,7 +44,13 @@ const HOW_IT_WORKS = [
   },
 ];
 
-const PAST_CLIENTS = ["Shein India", "HUL", "Myntra", "H&M", "L'Oréal"];
+const PAST_CLIENTS = [
+  { name: "Shein India", logo: "/logos/shein.svg" },
+  { name: "HUL", logo: "/logos/hul.svg" },
+  { name: "Myntra", logo: "/logos/myntra.svg" },
+  { name: "H&M", logo: "/logos/hm.svg" },
+  { name: "L'Oréal", logo: "/logos/loreal.svg" },
+];
 
 const FAQ = [
   {
@@ -119,11 +125,15 @@ export default function LandingPage() {
         <p className="text-center text-[11px] uppercase tracking-wide text-muted-foreground">
           Trends previously managed for teams at
         </p>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-10 gap-y-4">
           {PAST_CLIENTS.map((c) => (
-            <span key={c} className="text-sm font-semibold tracking-tight text-muted-foreground/70">
-              {c}
-            </span>
+            // eslint-disable-next-line @next/next/no-img-element -- external SVG logos, not a next/image-optimizable local asset set
+            <img
+              key={c.name}
+              src={c.logo}
+              alt={c.name}
+              className="h-5 w-auto opacity-50 grayscale transition-opacity hover:opacity-90 dark:invert sm:h-6"
+            />
           ))}
         </div>
       </section>
