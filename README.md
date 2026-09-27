@@ -1,14 +1,24 @@
 # TrendPulse
 
-Chat-based Instagram trend intelligence platform for brand managers. See `docs/product.md`,
-`docs/tech.md`, and `docs/design.md` for the full spec, schema, and design system — those are
-the source of truth and are kept current as the build progresses.
+A chat-based Instagram trend intelligence platform for brand managers — ask questions about what's trending and get grounded answers instead of digging through spreadsheets and decks.
 
-**Status:** Core loop (steps 1–7 of the build order) is built: CSV ingest, security layer,
-query classifier, hybrid search, GPT-4o chat integration, and the chat interface. Workspace/
-auth, usage dashboard, API keys, MCP, billing, and admin pages are the next phase.
+## Why I built this
+Part of the social trend intelligence work I own at Galleri5 — brand teams needed fast, conversational access to trend data instead of manually parsing exports.
 
-## Setup
+## How it works
+Ingests trend data from CSV exports, classifies incoming questions, runs hybrid (keyword + vector) search over the trend corpus, and answers through a GPT-4o-powered chat interface, scoped per workspace.
+
+## Stack
+Python (FastAPI) · GPT-4o (OpenAI) · Supabase (Postgres) · Pinecone (vector search) · Next.js frontend
+
+## Status
+Active build — the core ingest/search/chat loop (steps 1-7 of the build order) is working: CSV ingest, security layer, query classifier, hybrid search, GPT-4o chat integration, and the chat interface. Workspace auth, usage dashboard, API keys, MCP, billing, and admin pages are next.
+
+See `docs/product.md`, `docs/tech.md`, and `docs/design.md` for the full spec, schema, and design system — those are the source of truth and are kept current as the build progresses.
+
+---
+
+## Dev Setup
 
 ### 1. Backend
 
@@ -20,15 +30,11 @@ cp .env.example .env   # fill in OPENAI_API_KEY, SUPABASE_DB_URL, PINECONE_API_K
 uvicorn app.main:app --reload --port 8000
 ```
 
-Schema is created automatically on startup (`app/schema.sql`, idempotent) — no separate
-migration step needed. It's also safe to paste `app/schema.sql` directly into the Supabase SQL
-editor if you want the tables to exist before first boot.
+Schema is created automatically on startup (`app/schema.sql`, idempotent) — no separate migration step needed. It's also safe to paste `app/schema.sql` directly into the Supabase SQL editor if you want the tables to exist before first boot.
 
 ### 2. Seed a dev workspace
 
-The chat UI calls the backend as a fixed dev workspace/user until Clerk auth + onboarding
-exist (Phase 2). Once `SUPABASE_DB_URL` is live (and the backend has started once, so the
-schema exists), seed it via `psql` or the Supabase SQL editor:
+The chat UI calls the backend as a fixed dev workspace/user until Clerk auth + onboarding exist (Phase 2). Once `SUPABASE_DB_URL` is live (and the backend has started once, so the schema exists), seed it via `psql` or the Supabase SQL editor:
 
 ```sql
 INSERT INTO workspaces (workspace_id, name, company, tier, unlocked_categories) VALUES (
@@ -61,7 +67,4 @@ Open http://localhost:3000 — it redirects straight to `/chat`.
 
 ## Next steps
 
-Once the core loop is validated against real data end-to-end, continue down the build order
-in `TrendPulse_Build_Prompt_v2.md`: Clerk auth + workspace management, multi-chat persistence
-UI, usage dashboard, API keys, MCP setup, billing, admin upload UI, landing page — each with
-its own critic-loop design pass now that a live OpenAI key exists to run it.
+Once the core loop is validated against real data end-to-end, continue down the build order in `TrendPulse_Build_Prompt_v2.md`: Clerk auth + workspace management, multi-chat persistence UI, usage dashboard, API keys, MCP setup, billing, admin upload UI, landing page — each with its own critic-loop design pass now that a live OpenAI key exists to run it.
